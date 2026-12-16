@@ -20,7 +20,7 @@ for arch in aarch64 x86_64; do
   # The standalone archives start the one native binary directly from QML.
   tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
     --transform="s|^bin/$arch/||;s|^|$id/|" -cf - \
-    BarWidget.qml ControlCenter.qml LocalFeed.qml Plain.qml Snitch.qml TrafficChart.qml \
+    BarWidget.qml ControlCenter.qml LocalFeed.qml Plain.qml QuickBlock.qml Snitch.qml TrafficChart.qml \
     Display.js qmldir manifest.json i18n/en.json README.md THIRD-PARTY.txt "$bridge" \
     | gzip -n -9 > "dist/$archive"
   archives+=("$archive")

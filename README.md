@@ -16,7 +16,7 @@ To update a Git installation, run `omarchy plugin update spacedragon.littlesnitc
 
 ### Download a single architecture
 
-Download the [x86-64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.2.0/spacedragon.littlesnitch-1.2.0-linux-x86_64.tar.gz) or the [AArch64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.2.0/spacedragon.littlesnitch-1.2.0-linux-aarch64.tar.gz) and [SHA256SUMS](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.2.0/SHA256SUMS). Each archive contains the full widget and one native executable. No compilation is needed.
+Download the [x86-64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.0/spacedragon.littlesnitch-1.3.0-linux-x86_64.tar.gz) or the [AArch64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.0/spacedragon.littlesnitch-1.3.0-linux-aarch64.tar.gz) and [SHA256SUMS](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.0/SHA256SUMS). Each archive contains the full widget and one native executable. No compilation is needed.
 
 For a fresh installation, run the following from the download directory. It checks the archive for the current CPU and stops if the plugin directory already exists. Archive installations require manual updates.
 
@@ -24,7 +24,7 @@ For a fresh installation, run the following from the download directory. It chec
 (
   set -eu
   id=spacedragon.littlesnitch
-  archive="$id-1.2.0-linux-$(uname -m).tar.gz"
+  archive="$id-1.3.0-linux-$(uname -m).tar.gz"
   grep -F "  $archive" SHA256SUMS | sha256sum --check -
   plugins="$HOME/.config/omarchy/plugins"
   mkdir -p "$plugins"
@@ -38,13 +38,24 @@ For a fresh installation, run the following from the download directory. It chec
 
 The AArch64 widget was tested on a Qualcomm Snapdragon with Little Snitch 1.1.1 and Quickshell 0.3.2. The x86-64 bridge uses static musl and was tested against the live service under QEMU. The full desktop UI still needs testing on an x86-64 Omarchy machine.
 
+## Quick Block
+
+1. Click the bar widget and select **Activity → Connections**. Choose an app. The list shows activity from the last five minutes, including connections that may have closed. Times show the last event Little Snitch reported.
+2. Choose **Block this app** for every destination, or select a destination and choose **Block connection**. You can drill down from a domain to individual hosts and IPs when Little Snitch provides those details.
+3. Review the app, destination and direction. Choose **Outgoing**, **Incoming** or **Both** if the selection combines directions. **Use name** and **Use IP** switch between the two when both are available. **Include subdomains** matches the domain and its subdomains. Switch it off for one exact host.
+4. Choose **Review rule**, then **Block**. The widget waits for Little Snitch to report the new rule. A saved rule stays in effect until disabled or removed. Filtering must be on, and other rules can affect which rule wins.
+
+You can also start from **Quick Block** in Activity or Rules. Enter an IPv4 or IPv6 address, a CIDR network such as `192.0.2.0/24`, or a full DNS name such as `example.org`. Use ASCII or Punycode for names. Pick **All apps** or specify an absolute executable path for **One app**. To match every destination, choose **Entire app** and supply the executable.
+
+Quick Block creates regular-priority deny rules for all ports and protocols. It leaves personal and subscribed blocklists unchanged. The Rules tab can disable a rule or permanently remove a Quick Block rule after confirmation. Leave the `Omarchy Quick Block` note in place for the widget to recognize its rules. Open Little Snitch for other edits, port-specific rules, or the full list when the popup reaches its limit.
+
 ## Using the widget
 
 - Left-click the shield to open the popup. Right-click it or click the large graph to open the [local Little Snitch interface](http://localhost:3031/).
 - The chart covers five minutes. Upload is above the line and download is below it. The scale is square root to keep smaller transfers visible. Red marks indicate blocked attempts. Hover to see a five-second interval and the apps active then. Move off the chart to return to current rates and the five-minute ranking.
-- Click an active or recently blocked app to see up to 12 destinations. Blocked destinations come first. The badge counts blocked attempts, including repeated attempts. The popup shows the top five apps and up to eight recently blocked apps.
+- Click an active or recently blocked app to see up to 32 destinations per level, ordered by last activity. The badge counts blocked attempts, including repeated attempts. The summary shows the top five apps and up to eight recently blocked apps. Connections shows up to 48 recently active apps.
 - The header switch controls the network filter. Review and confirm the change. **Turning it off allows all connections until you turn it back on.** A warning replaces the shield while filtering is off.
-- Rules and Blocklists let you switch existing user rules and subscriptions on or off. Built-in rules are read-only. The popup lists up to 256 entries per tab. Use the full interface for creating or editing entries and reviewing long or complex rules.
+- Rules and Blocklists let you switch existing user rules and subscriptions on or off. Built-in rules are read-only. The popup lists up to 256 entries per tab.
 - Display selects the chart, a logarithmic rate meter or a shield, with optional numeric rates and a new-block indicator. A vertical bar shows the shield. Switch off live updates to disconnect whenever the popup is closed. This also stops status warnings while closed.
 - Preferences are stored in the Omarchy config directory in `spacedragon.littlesnitch.ini`. The included language catalog is English with Omarchy's live locale formatting.
 

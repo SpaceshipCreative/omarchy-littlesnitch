@@ -109,7 +109,10 @@ fn app_ranking_recent_denials_and_hosts() {
     assert_eq!(v["denied"].as_array().unwrap().len(), 1);
     assert_eq!(
         f.action(&json!({"kind":"app","id":2}), 1000),
-        [json!({"action":"toggleDisclosure","id":2})]
+        [
+            json!({"action":"selectRow","id":2}),
+            json!({"action":"toggleDisclosure","id":2})
+        ]
     );
     f.receive(r#"[{"update":"insertConnectionRows","afterId":2,"rows":[
         {"id":4,"title":"host","indentationLevel":1,"statistics":{"bytesReceived":800,"lastBlocked":996}}
@@ -213,4 +216,182 @@ fn multiplexed_frames_keep_stream_identity_and_one_line_per_response() {
     assert_eq!(rows[0]["channel"], 0);
     assert_eq!(rows[0]["chart"].as_array().unwrap().len(), 60);
     assert_eq!(rows[1], json!({"channel":33,"status":"restricted"}));
+}
+
+fn rules() -> Policies {
+    let mut p = Policies::default();
+    assert!(p.receive(r#"[{"update":"setRules","rules":[]}]"#));
+    p
+}
+
+fn draft() -> Value {
+    json!({"name":"/usr/bin/firefox","via":"","scope":"domains","remote":"Example.ORG.","direction":1})
+}
+
+fn preview(p: &mut Policies, item: &Value) -> Value {
+    assert_eq!(p.action(&json!({"kind":"preview","item":item})), None);
+    p.snapshot().unwrap()["review"].clone()
+}
+
+#[test]
+fn quick_block_requires_an_exact_single_use_review() {
+    let mut p = rules();
+    let create = |item: &Value| json!({"kind":"create","item":item});
+    assert!(p.action(&create(&draft())).is_none());
+    let reviewed = preview(&mut p, &draft());
+    let item = &reviewed["item"];
+    assert_eq!(item["remote"], "example.org");
+    let mut other = item.clone();
+    other["direction"] = json!(3);
+    assert!(p.action(&create(&other)).is_none());
+    preview(&mut p, &draft());
+    let rule = p.action(&create(item)).unwrap();
+    assert_eq!(rule["action"], "addRule");
+    let r = &rule["rule"];
+    assert_eq!(r["primaryExecutable"], "/usr/bin/firefox");
+    assert_eq!(
+        r["remotePattern"],
+        json!({"type":"domains","value":"example.org"})
+    );
+    assert_eq!(r["direction"], 1);
+    assert_eq!(r["action"], "deny");
+    assert_eq!(r["id"], 0);
+    assert!(p.action(&create(item)).is_none());
+}
+
+#[test]
+fn quick_block_handles_ipv4_ipv6_hosts_ranges_and_entire_apps() {
+    for (scope, text, expected, app, direction) in [
+        ("ipAddresses", "192.0.2.14", "192.0.2.14", "", 2),
+        ("ipAddresses", "2001:db8:0::4", "2001:db8::4", "", 3),
+        (
+            "ipAddresses",
+            "203.0.113.0/24",
+            "203.0.113.0/24",
+            "/usr/bin/mail",
+            1,
+        ),
+        ("ipAddresses", "2001:db8::/64", "2001:db8::/64", "", 2),
+        (
+            "hosts",
+            "Mail.Example.org",
+            "mail.example.org",
+            "/usr/bin/mail",
+            3,
+        ),
+        ("any", "", "", "/usr/bin/mail", 3),
+    ] {
+        let v = json!({"scope":scope,"remote":text,"direction":direction,"name":app,"via":""});
+        let item = quick::validate(&v).unwrap();
+        let mut r = quick::add(&item, 1000)["rule"].clone();
+        assert_eq!(r["direction"], direction);
+        assert_eq!(r["remotePattern"]["type"], scope);
+        if scope == "any" {
+            assert!(r["remotePattern"].get("value").is_none())
+        } else {
+            assert_eq!(r["remotePattern"]["value"], expected)
+        }
+        assert_eq!(r["primaryExecutable"].is_null(), app.is_empty());
+        r["id"] = json!(14);
+        let mut p = rules();
+        p.receive(&json!([{"update":"updateRules","rulesAdded":[r]}]).to_string());
+        let row = p.snapshot().unwrap()["rules"][0].clone();
+        assert_eq!(row["quick"], true);
+        assert_eq!(preview(&mut p, &v)["error"], "duplicate");
+        assert_eq!(
+            p.action(&json!({"kind":"remove","item":row})),
+            Some(json!({"action":"deleteRules","ruleIds":[14]}))
+        );
+    }
+}
+
+#[test]
+fn quick_block_rejects_ambiguous_or_broad_input() {
+    for (scope, remote) in [
+        ("any", ""),
+        ("domains", "com"),
+        ("hosts", "*.example.org"),
+        ("domains", "https://example.org"),
+        ("hosts", "a.\u{202e}b"),
+        ("hosts", "x.org,foo.org"),
+        ("domains", "127.0.0.1"),
+        ("ipAddresses", "1.2.3.4:8"),
+        ("ipAddresses", "192.0.2.8/24"),
+        ("ipAddresses", "192.0.2.0/33"),
+        ("ipAddresses", "::/0"),
+        ("ipAddresses", "::1/129"),
+        ("localNet", ""),
+        ("unknown", "anything"),
+    ] {
+        assert!(quick::validate(
+            &json!({"scope":scope,"remote":remote,"name":"","via":"","direction":3})
+        )
+        .is_err());
+    }
+    for path in [
+        "firefox",
+        "/../bin",
+        "/usr/*",
+        "/bin/\nmail",
+        "/bin/\u{202e}mail",
+        "/",
+    ] {
+        let mut v = draft();
+        v["name"] = json!(path);
+        assert!(quick::validate(&v).is_err())
+    }
+    for d in [json!(0), json!(4), json!("1"), json!(null)] {
+        let mut v = draft();
+        v["direction"] = d;
+        assert!(quick::validate(&v).is_err());
+    }
+}
+
+#[test]
+fn concurrent_edits_and_unrelated_rules_are_protected() {
+    let mut p = rules();
+    let item = preview(&mut p, &draft())["item"].clone();
+    let mut r = quick::add(&item, 1000)["rule"].clone();
+    r["id"] = json!(3);
+    let update = |r: &Value| {
+        json!([{"update":"updateRules","rulesRemoved":[3],"rulesAdded":[r]}]).to_string()
+    };
+    p.receive(&update(&r));
+    assert!(p.action(&json!({"kind":"create","item":item})).is_none());
+    let earlier = p.snapshot().unwrap()["rules"][0].clone();
+    r["notes"] = json!("Unrelated rule");
+    p.receive(&update(&r));
+    let current = p.snapshot().unwrap()["rules"][0].clone();
+    for rule in [earlier, current] {
+        assert!(p.action(&json!({"kind":"remove","item":rule})).is_none());
+    }
+}
+
+#[test]
+fn connection_picker_uses_selected_inspector_and_rejects_stale_rows() {
+    let mut f = details();
+    f.action(&json!({"kind":"app","id":1}), 1000);
+    f.receive(r#"[{"update":"insertConnectionRows","afterId":1,"rows":[
+        {"id":9,"title":"short","indentationLevel":1,"isLeaf":true,"statistics":{"lastAllowed":999}}]}]"#,1000);
+    assert!(f.action(&json!({"kind":"drill","id":2}), 1000).is_empty());
+    assert_eq!(
+        f.action(&json!({"kind":"drill","id":9}), 1000),
+        [json!({"action":"selectRow","id":9})]
+    );
+    f.receive(
+        r#"[{"update":"setInspector","row":1,"primaryExecutable":"/wrong"}]"#,
+        1000,
+    );
+    assert!(f.snapshot().unwrap()["inspector"].is_null());
+    f.receive(r#"[{"update":"setInspector","row":9,"primaryExecutable":"/usr/bin/test","viaExecutable":"/usr/bin/parent","ipAddress":"192.0.2.7","remoteName":{"type":"host","value":"Example.org"},"isInbound":true}]"#,1000);
+    let s = &f.snapshot().unwrap()["inspector"];
+    assert_eq!(s["ip"], "192.0.2.7");
+    assert_eq!(s["direction"], 2);
+    assert_eq!(s["dns"], "example.org");
+    assert_eq!(s["via"], "/usr/bin/parent");
+    f.receive(
+        r#"[{"update":"removeConnectionRows","startId":9,"endId":9}]"#,
+        1000,
+    );
+    assert!(f.snapshot().unwrap()["inspector"].is_null());
 }

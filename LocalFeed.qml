@@ -10,6 +10,8 @@ Item {
   property var dataFrame: ({status: "idle"})
   property var pending: null
   property bool failed: false
+  signal reviewed(var result)
+  signal applied(string kind)
 
   function start() {
     if (!wanted || channel >= 0) return
@@ -61,12 +63,30 @@ Item {
     }
     dataFrame = update
     if (!pending) return
-    const confirmed = pending.kind === "filter" ? update.disabled === pending.disabled
-      : (pending.kind === "rule" ? update.rules : update.lists).some(
-        r => r.id === pending.item.id && r.disabled !== pending.item.disabled)
+    const kind = pending.kind
+    const item = pending.item
+    if (kind === "preview") {
+      if (!update.review) return
+      deadline.stop()
+      pending = null
+      reviewed(update.review)
+      return
+    }
+    let confirmed
+    if (kind === "create") {
+      confirmed = update.rules.some(r => r.quick && !r.disabled && !pending.before.includes(r.id)
+        && ["name", "via", "direction", "action", "scope", "remote"].every(key => item[key] === r[key]))
+    } else if (kind === "remove") {
+      confirmed = !update.truncated && !update.rules.some(r => r.id === item.id)
+    } else {
+      confirmed = kind === "filter" ? update.disabled === pending.disabled
+        : (kind === "rule" ? update.rules : update.lists).some(
+          r => r.id === item.id && r.disabled !== item.disabled)
+    }
     if (confirmed) {
       deadline.stop()
       pending = null
+      applied(kind)
     }
   }
 

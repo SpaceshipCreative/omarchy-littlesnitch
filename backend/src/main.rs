@@ -2,6 +2,7 @@
 // Standard input/output contain newline-delimited JSON. Socket destinations,
 // WebSocket actions and message types are all chosen here, never by the daemon.
 mod details;
+mod quick;
 #[cfg(test)]
 mod tests;
 mod traffic;
@@ -268,7 +269,10 @@ fn route(channels: &mut Vec<Channel>, out: &mut impl Write, cmd: &Value) -> io::
                 return write_frame(out, id, "offline", json!({}));
             }
         }
-        if cmd["kind"] == "app" && matches!(client.view, View::Focus(_)) {
+        if matches!(cmd["kind"].as_str(), Some("app" | "drill" | "back"))
+            && matches!(client.view, View::Focus(_))
+            || cmd["kind"] == "preview" && matches!(client.view, View::Policies(_))
+        {
             client
                 .publish(out)
                 .map_err(|_| io::Error::from(ErrorKind::BrokenPipe))?;

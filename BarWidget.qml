@@ -102,6 +102,7 @@ BarWidget {
     bar: root.bar
     owner: root
     open: root.popupOpen
+    grabFocus: true
     contentWidth: fittedContentWidth(Style.space(386))
     contentHeight: fittedContentHeight(panel.item ? panel.item.implicitHeight : 0)
     Loader {
