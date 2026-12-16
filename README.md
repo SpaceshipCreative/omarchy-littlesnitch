@@ -1,6 +1,42 @@
 # Little Snitch for Omarchy
 
-A native Omarchy bar widget for Little Snitch for Linux. Version 1.1 uses a single Rust backend shared by all displays. The included executable was built and tested on Qualcomm Snapdragon AArch64 with Little Snitch 1.1.1 and Quickshell 0.3.2. Python, PyGObject and libsoup are no longer required.
+An independent Omarchy bar widget for Little Snitch for Linux. See live traffic, inspect blocked connections and manage filtering from the bar. All displays share one native Rust process.
+
+## Install
+
+Install [Little Snitch for Linux](https://obdev.at/products/littlesnitch-linux/download.html) and start its service first. The plugin uses Omarchy Shell and its Quickshell components. Little Snitch itself is distributed separately.
+
+On **Intel or AMD (x86-64)** and **ARM64 (AArch64)**, review the repository and run this command for a new installation. Both native builds are included. The launcher picks one with `uname -m` and replaces itself with the Rust process.
+
+```sh
+omarchy plugin add https://github.com/SpaceshipCreative/omarchy-littlesnitch.git --enable
+```
+
+To update a Git installation, run `omarchy plugin update spacedragon.littlesnitch`. To remove the widget from the bar, run `omarchy plugin disable spacedragon.littlesnitch`. Disabling the widget leaves the Little Snitch service and its filtering settings alone.
+
+### Download a single architecture
+
+Download the [x86-64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.2.0/spacedragon.littlesnitch-1.2.0-linux-x86_64.tar.gz) or the [AArch64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.2.0/spacedragon.littlesnitch-1.2.0-linux-aarch64.tar.gz) and [SHA256SUMS](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.2.0/SHA256SUMS). Each archive contains the full widget and one native executable. No compilation is needed.
+
+For a fresh installation, run the following from the download directory. It checks the archive for the current CPU and stops if the plugin directory already exists. Archive installations require manual updates.
+
+```sh
+(
+  set -eu
+  id=spacedragon.littlesnitch
+  archive="$id-1.2.0-linux-$(uname -m).tar.gz"
+  grep -F "  $archive" SHA256SUMS | sha256sum --check -
+  plugins="$HOME/.config/omarchy/plugins"
+  mkdir -p "$plugins"
+  mkdir "$plugins/$id"
+  tar -xzf "$archive" -C "$plugins/$id" --strip-components=1
+  omarchy plugin validate "$plugins/$id"
+  omarchy-shell shell rescanPlugins
+  omarchy plugin enable "$id" --section right
+)
+```
+
+The AArch64 widget was tested on a Qualcomm Snapdragon with Little Snitch 1.1.1 and Quickshell 0.3.2. The x86-64 bridge uses static musl and was tested against the live service under QEMU. The full desktop UI still needs testing on an x86-64 Omarchy machine.
 
 ## Using the widget
 
@@ -18,30 +54,24 @@ A single `snitch-bridge` process uses the Little Snitch web UI protocol at `ws:/
 
 The widget follows the daemon's network scope. Its temporary chart selections leave the browser's saved time range alone. When history is coarser than five seconds, the chart fills from live events. If the local interface requires login, use the browser. The bridge is tied to the Linux web UI protocol and may need adjustment after a Little Snitch upgrade. There are no Mac profile, alert mode, temporary rule or timed filter pause controls.
 
-## Installation and checks
+## Build and test from a Git checkout
 
-Install the [Linux package for your architecture](https://obdev.at/products/littlesnitch-linux/download.html) and run its service. The plugin needs an executable `snitch-bridge` beside its QML files. To rebuild from source on the target machine, run `./build.sh` using stable Rust and Cargo. This uses the pinned dependencies in `backend/Cargo.lock` and places build artifacts outside the watched plugin directory. The first build may download crates.
+Use stable Rust and Cargo. Run `./build.sh` to replace just the host's executable in `bin/<architecture>/`. Cargo uses the pinned dependencies in `backend/Cargo.lock` and keeps its build directory outside the plugin. The first build may download crates.
 
-To install from the source directory, run
+For a release on AArch64 Linux, build both bridges and package them with GNU tar, gzip, file and jq. The x86-64 target uses Rust's bundled linker.
 
 ```sh
-plugin="$HOME/.config/omarchy/plugins/spacedragon.littlesnitch"
-mkdir -p "$plugin"
-cp -R ./*.qml ./Display.js ./qmldir ./manifest.json ./i18n ./README.md "$plugin/"
-install -m 755 ./snitch-bridge "$plugin/snitch-bridge.new"
-mv "$plugin/snitch-bridge.new" "$plugin/snitch-bridge"
-omarchy plugin validate "$plugin"
-omarchy agent look plugin "$plugin"
-omarchy-shell shell rescanPlugins
-omarchy bar put spacedragon.littlesnitch --section right --before omarchy.network
+./build.sh aarch64-unknown-linux-gnu
+rustup target add x86_64-unknown-linux-musl
+./build.sh x86_64-unknown-linux-musl
+./package.sh
 ```
 
-These source checks do not contact the daemon. The tooltip check uses Node.js only for testing.
+`dist/` contains the two archives and `SHA256SUMS`. See `THIRD-PARTY.txt` for dependency notices. The following checks run without contacting the daemon. The tooltip check uses Node.js and the bundle check uses Omarchy's manifest validator.
 
 ```sh
 cargo test --manifest-path backend/Cargo.toml --locked
 cargo clippy --manifest-path backend/Cargo.toml --locked --all-targets -- -D warnings
 node tests/tooltip.cjs
+./tests/bundles.sh
 ```
-
-To remove the widget from the bar, run `omarchy plugin disable spacedragon.littlesnitch`. Disabling the widget leaves the Little Snitch service and its filtering settings alone.
