@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
+target=${1:-$(rustc --print host-tuple)}
+case "$target" in
+  aarch64-unknown-linux-gnu|x86_64-unknown-linux-gnu) ;;
+  x86_64-unknown-linux-musl)
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+    ;;
+  *) echo "Unsupported Rust target $target" >&2; exit 1 ;;
+esac
+
 # Keep Cargo artifacts out of Omarchy's watched plugin directory.
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/spacedragon.littlesnitch/target}"
-cargo build --manifest-path backend/Cargo.toml --release --locked
-install -m 755 "$CARGO_TARGET_DIR/release/snitch-bridge" ./snitch-bridge.new
-mv -f ./snitch-bridge.new ./snitch-bridge
+cargo build --manifest-path backend/Cargo.toml --target "$target" --release --locked
+dest="bin/${target%%-*}/snitch-bridge"
+install -Dm755 "$CARGO_TARGET_DIR/$target/release/snitch-bridge" "$dest.new"
+mv -f "$dest.new" "$dest"
