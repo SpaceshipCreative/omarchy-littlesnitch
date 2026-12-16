@@ -1,0 +1,500 @@
+import QtQuick
+import QtQuick.Layouts
+import qs.Ui
+import qs.Commons
+import qs.Commons as Commons
+import "Display.js" as Display
+
+Flickable {
+  id: panel
+  required property var snapshot
+  signal dismiss()
+  property int tab: 0
+  property var confirmation: null
+  readonly property bool online: snapshot.status === "online"
+  readonly property bool policyTab: tab === 1 || tab === 2
+  readonly property var policies: policyFeed.dataFrame
+  readonly property bool busy: !!(policyFeed.pending || Snitch.feed.pending)
+  readonly property color ink: Commons.Color.popups.text
+  readonly property color accent: Commons.Color.accent
+  readonly property color danger: Commons.Color.urgent
+  readonly property int gap: Style.space(10)
+  readonly property string displayStatus: online ? strings.t(snapshot.disabled ? "off" : "on")
+    : strings.t(snapshot.status || "offline")
+  readonly property string viewStatus: online && policyTab ? policies.status : snapshot.status
+  implicitHeight: body.implicitHeight
+  contentHeight: body.implicitHeight
+  contentWidth: width
+  boundsBehavior: Flickable.StopAtBounds
+  clip: true
+  onTabChanged: { confirmation = null; activity.selection = null; contentY = 0 }
+  onConfirmationChanged: contentY = 0
+  onOnlineChanged: if (!online) confirmation = null
+  onSnapshotChanged: {
+    if (confirmation && confirmation.kind === "filter" && snapshot.disabled === confirmation.disabled)
+      confirmation = null
+  }
+
+  function launch() {
+    panel.dismiss()
+    Snitch.openMonitor()
+  }
+
+  function clockAt(seconds) {
+    return Qt.locale(Commons.I18n.formatLocale).toString(new Date(seconds * 1000), "HH:mm:ss")
+  }
+
+  function processName(r) {
+    let name = r.name || strings.t("anyProcess")
+    return r.via ? strings.t("via").arg(name).arg(r.via) : name
+  }
+
+  function target(r) {
+    const host = r.scope === "any" ? strings.t("anyServer") : r.scope === "localNet" ? strings.t("localNet")
+      : r.scope === "domains" ? strings.t("domain").arg(r.remote) : r.remote || strings.t("unknown")
+    const protocols = ["ICMP", "TCP", "UDP", "SCTP", "Other"].filter((_, i) => r.protocol & (1 << i))
+    const port = /^0 *- *65535$/.test(r.port) ? "" : r.port
+    return [r.direction === 1 ? "↑" : r.direction === 2 ? "↓" : "↕", host,
+      r.protocol === 31 ? "" : protocols.join("/"), port].filter(Boolean).join(" ")
+  }
+
+  function ask(kind, item) {
+    const disabling = !item.disabled
+    const title = (disabling ? "disable" : "enable") + (kind === "rule" ? "Rule" : "List")
+    confirmation = {kind, item, disabled: disabling, title}
+  }
+
+  function submit() {
+    const c = confirmation
+    if (!c || busy || !online) return
+    confirmation = null
+    if (c.kind === "filter") Snitch.feed.change({kind: "filter", disabled: c.disabled})
+    else policyFeed.change({kind: c.kind, item: c.item})
+  }
+
+  Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+  WheelScroll { flickable: panel }
+  LocalFeed {
+    transport: Snitch
+    id: policyFeed
+    wanted: panel.online && (panel.policyTab || !!pending)
+    mode: "policies"
+  }
+  LocalFeed {
+    transport: Snitch
+    id: details
+    wanted: panel.online && panel.tab === 0
+    mode: "focus"
+  }
+
+  component Action: Button {
+    fontSize: Style.font.body
+    foreground: panel.ink
+    horizontalPadding: Style.space(7)
+    verticalPadding: Style.space(6)
+    opacity: enabled ? 1 : 0.55
+  }
+  component Heading: Plain {
+    font.bold: true
+    font.pixelSize: Style.font.subtitle
+  }
+  component Note: Plain {
+    width: parent.width
+    wrapMode: Text.Wrap
+    opacity: 0.78
+    font.pixelSize: Style.font.bodySmall
+  }
+  component Option: RowLayout {
+    id: opt
+    required property string title
+    required property bool checked
+    signal toggled()
+    width: parent.width
+    Plain { text: opt.title; Layout.fillWidth: true }
+    ToggleSwitch { checked: opt.checked; trackHeight: Style.space(16); onToggled: opt.toggled() }
+  }
+  component Metric: Column {
+    required property string title
+    required property string value
+    required property color tint
+    spacing: Style.space(3)
+    Plain { text: parent.title; opacity: 0.8; font.pixelSize: Style.font.bodySmall }
+    Plain {
+      text: parent.value
+      color: parent.tint
+      font.pixelSize: Style.font.heading
+      font.bold: true
+    }
+  }
+
+  Column {
+    id: body
+    width: panel.width
+    spacing: panel.gap
+
+    RowLayout {
+      width: parent.width
+      spacing: panel.gap
+      Plain {
+        text: panel.online ? (panel.snapshot.disabled ? "󰀪" : "󰳈") : "󰦜"
+        font.pixelSize: Style.font.display
+        color: panel.online && !panel.snapshot.disabled ? panel.accent : panel.danger
+      }
+      Column {
+        Layout.fillWidth: true
+        spacing: Style.space(2)
+        Plain { text: "Little Snitch"; font.pixelSize: Style.font.heading; font.bold: true }
+        Plain {
+          width: parent.width
+          text: panel.displayStatus
+          color: panel.online && panel.snapshot.disabled ? panel.danger : panel.ink
+          font.pixelSize: Style.font.bodySmall
+        }
+      }
+      ToggleSwitch {
+        visible: panel.online
+        checked: panel.online && !panel.snapshot.disabled
+        busy: panel.busy || !!panel.confirmation
+        onToggled: panel.confirmation = { kind: "filter", disabled: checked,
+          title: checked ? "disableFilter" : "enableFilter" }
+      }
+    }
+
+    RowLayout {
+      width: parent.width
+      visible: !panel.confirmation
+      spacing: Style.space(2)
+      Repeater {
+        model: ["activity", "rules", "lists", "settings"]
+        Action {
+          required property int index
+          required property string modelData
+          Layout.fillWidth: true
+          Layout.preferredWidth: index === 2 ? 106 : index === 1 ? 66 : 84
+          text: Display.safe(strings.t(modelData))
+          selected: panel.tab === index
+          onClicked: panel.tab = index
+        }
+      }
+    }
+
+    PanelSeparator {}
+    Note {
+      visible: panel.busy || Snitch.feed.failed || policyFeed.failed
+      text: strings.t(panel.busy ? "pending" : "failed")
+      color: panel.busy ? panel.ink : panel.danger
+    }
+
+    Column {
+      id: prompt
+      width: parent.width
+      visible: !!panel.confirmation
+      spacing: panel.gap
+      readonly property var change: panel.confirmation
+      Heading {
+        text: prompt.change ? strings.t(prompt.change.title) : ""
+        width: parent.width
+        wrapMode: Text.Wrap
+      }
+      Plain {
+        width: parent.width
+        wrapMode: Text.Wrap
+        text: {
+          const c = prompt.change
+          if (!c) return ""
+          if (c.kind === "filter") return strings.t(c.disabled ? "disableInfo" : "enableInfo")
+          if (c.kind === "list") return c.item.name
+          return strings.t(c.item.action) + " · " + panel.processName(c.item) + "\n" + panel.target(c.item)
+        }
+      }
+      RowLayout {
+        width: parent.width
+        Action {
+          Layout.fillWidth: true
+          text: Display.safe(strings.t("cancel"))
+          bordered: true
+          onClicked: panel.confirmation = null
+        }
+        Action {
+          Layout.fillWidth: true
+          text: Display.safe(strings.t(prompt.change?.disabled ? "disable" : "enable"))
+          foreground: panel.danger
+          bordered: true
+          enabled: panel.online && !panel.busy && (prompt.change?.kind === "filter" || panel.policies.status === "online")
+          onClicked: panel.submit()
+        }
+      }
+    }
+
+    Column {
+      visible: !panel.confirmation && panel.tab !== 3 && panel.viewStatus !== "online"
+      width: parent.width
+      spacing: panel.gap
+      Note {
+        text: strings.t(panel.viewStatus === "restricted" ? "restrictedHelp"
+          : panel.viewStatus === "offline" ? "offlineHelp" : "connecting")
+      }
+      Action {
+        visible: panel.viewStatus !== "connecting"
+        width: parent.width
+        text: Display.safe(strings.t("retry"))
+        onClicked: (panel.online ? policyFeed : Snitch.feed).refresh()
+      }
+    }
+
+    Column {
+      id: activity
+      width: parent.width
+      visible: !panel.confirmation && panel.online && panel.tab === 0
+      spacing: panel.gap
+      readonly property var dataSet: panel.snapshot
+      property var selection: null
+      readonly property var interval: details.dataFrame
+      readonly property var apps: interval.apps || []
+      readonly property var denials: interval.denied || []
+      readonly property var hosts: selection && interval.selected === selection.id ? interval.hosts || [] : []
+      readonly property var focusSample: plot.cursor >= 0 ? plot.samples[plot.cursor] : null
+      readonly property int focusEnd: focusSample ? dataSet.end - (59 - plot.cursor) * 5 : 0
+      onFocusEndChanged: if (details.wanted) focusDelay.restart()
+      function selectApp(app) {
+        selection = app
+        details.send({kind: "app", id: app ? app.id : null})
+      }
+      Timer {
+        id: focusDelay
+        interval: 140
+        onTriggered: details.send({kind: "focus", end: activity.focusEnd})
+      }
+
+      Row {
+        width: parent.width
+        Metric {
+          width: parent.width / 2
+          title: "↓  " + strings.t("download")
+          tint: panel.accent
+          value: activity.focusSample ? Snitch.amount(activity.focusSample[0], false)
+            : Snitch.amount(activity.dataSet.rx, true)
+        }
+        Metric {
+          width: parent.width / 2
+          title: "↑  " + strings.t("upload")
+          tint: panel.ink
+          value: activity.focusSample ? Snitch.amount(activity.focusSample[1], false)
+            : Snitch.amount(activity.dataSet.tx, true)
+        }
+      }
+
+      TrafficChart {
+        id: plot
+        width: parent.width
+        height: Style.space(86)
+        samples: activity.dataSet.chart || []
+        cursor: pointer.containsMouse && samples.length ? Math.max(0, Math.min(samples.length - 1,
+          Math.floor((mirrored ? width - pointer.mouseX : pointer.mouseX) / width * samples.length))) : -1
+        MouseArea {
+          id: pointer
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: panel.launch()
+        }
+      }
+
+      RowLayout {
+        width: parent.width
+        Plain {
+          font.pixelSize: Style.font.bodySmall
+          opacity: 0.78
+          Layout.fillWidth: true
+          text: !activity.dataSet.ready ? strings.t("unavailable")
+            : activity.focusSample ? panel.clockAt(activity.focusEnd - 4)
+              + " – " + panel.clockAt(activity.focusEnd) : strings.t("window")
+        }
+        Plain {
+          font.pixelSize: Style.font.bodySmall
+          opacity: 0.78
+          text: activity.focusSample ? "× " + Commons.I18n.formatNumber(activity.focusSample[2]) : strings.t("now")
+        }
+      }
+
+      PanelSeparator {}
+      RowLayout {
+        visible: !!activity.selection
+        width: parent.width
+        Heading { Layout.fillWidth: true; text: activity.selection?.name || ""; elide: Text.ElideMiddle }
+        Action {
+          text: Display.safe(strings.t("back"))
+          bordered: true
+          onClicked: activity.selectApp(null)
+        }
+      }
+      Heading { text: strings.t(activity.selection ? "hosts" : "apps") }
+      Note {
+        visible: activity.selection ? !activity.hosts.length : !activity.apps.length
+        text: activity.interval.status !== "online" ? strings.t(activity.interval.status || "connecting")
+          : strings.t(activity.selection ? "none" : "noApps")
+      }
+      Repeater {
+        model: activity.hosts
+        RowLayout {
+          id: host
+          required property var modelData
+          width: activity.width
+          Plain { text: "󰅙"; color: panel.danger; visible: host.modelData.at > 0 }
+          Plain { text: host.modelData.name; elide: Text.ElideMiddle; Layout.fillWidth: true }
+          Plain { text: Snitch.amount(host.modelData.total, false) }
+        }
+      }
+      Repeater {
+        model: activity.selection ? [] : activity.apps
+        RowLayout {
+          id: app
+          required property var modelData
+          width: activity.width
+          spacing: panel.gap
+          HoverHandler { id: appHover; cursorShape: Qt.PointingHandCursor }
+          TapHandler { onTapped: activity.selectApp(app.modelData) }
+          Plain {
+            Layout.fillWidth: true
+            text: app.modelData.name
+            color: appHover.hovered ? panel.accent : panel.ink
+            font.underline: appHover.hovered
+            elide: Text.ElideMiddle
+          }
+          Rectangle {
+            Layout.preferredWidth: activity.width * 0.24
+            height: Style.space(5)
+            radius: height / 2
+            color: Qt.alpha(panel.ink, 0.12)
+            Rectangle {
+              anchors.left: parent.left
+              height: parent.height
+              width: parent.width * app.modelData.total / Math.max(1, activity.apps[0]?.total || 1)
+              radius: height / 2
+              color: panel.accent
+            }
+          }
+          Plain {
+            text: Snitch.amount(app.modelData.total, false)
+            Layout.preferredWidth: Style.space(68)
+            horizontalAlignment: Text.AlignRight
+          }
+        }
+      }
+
+      PanelSeparator { visible: !activity.selection }
+      RowLayout {
+        visible: !activity.selection
+        width: parent.width
+        Heading { text: strings.t("denied"); Layout.fillWidth: true }
+        Heading {
+          color: activity.interval.blocked ? panel.danger : panel.ink
+          text: Commons.I18n.formatNumber(activity.interval.blocked || 0)
+        }
+      }
+      Note {
+        visible: !activity.selection && !activity.denials.length && activity.interval.status === "online"
+        text: strings.t(activity.interval.blocked ? "noDetails" : "noBlocks")
+      }
+      Repeater {
+        model: activity.selection ? [] : activity.denials
+        RowLayout {
+          id: denial
+          required property var modelData
+          width: activity.width
+          HoverHandler { id: denyHover; cursorShape: Qt.PointingHandCursor }
+          TapHandler { onTapped: activity.selectApp(denial.modelData) }
+          Plain { text: "󰅙"; color: panel.danger }
+          Plain {
+            text: denial.modelData.name
+            Layout.fillWidth: true
+            elide: Text.ElideMiddle
+            color: denyHover.hovered ? panel.accent : panel.ink
+            font.underline: denyHover.hovered
+          }
+          Plain { text: panel.clockAt(denial.modelData.at); opacity: 0.8 }
+        }
+      }
+    }
+
+    Column {
+      id: policy
+      visible: !panel.confirmation && panel.online && panel.policyTab && panel.policies.status === "online"
+      width: parent.width
+      spacing: panel.gap
+      readonly property bool rules: panel.tab === 1
+      readonly property var entries: (rules ? panel.policies.rules : panel.policies.lists) || []
+      Heading {
+        text: strings.t(policy.rules ? "rules" : "lists") + "  ·  " + Commons.I18n.formatNumber(policy.entries.length)
+      }
+      Note { visible: !policy.entries.length; text: strings.t(policy.rules ? "noRules" : "noLists") }
+      Repeater {
+        model: policy.entries
+        RowLayout {
+          id: entry
+          width: policy.width
+          required property var modelData
+          readonly property bool rule: !!modelData.action
+          Column {
+            Layout.fillWidth: true
+            spacing: Style.space(3)
+            Plain {
+              width: parent.width
+              text: entry.rule ? strings.t(entry.modelData.action) + " · " + panel.processName(entry.modelData)
+                : entry.modelData.name
+              elide: Text.ElideMiddle
+              opacity: entry.modelData.disabled ? 0.6 : 1
+            }
+            Note { visible: entry.rule; text: entry.rule ? panel.target(entry.modelData) : "" }
+            Note { visible: entry.modelData.id < 1; text: strings.t("factory") }
+          }
+          ToggleSwitch {
+            trackHeight: Style.space(16)
+            checked: !entry.modelData.disabled
+            busy: panel.busy
+            interactive: entry.modelData.id > 0
+            opacity: interactive ? 1 : 0.5
+            onToggled: panel.ask(entry.rule ? "rule" : "list", entry.modelData)
+          }
+        }
+      }
+      Note { text: strings.t(panel.policies.truncated ? "truncated" : policy.rules ? "editor" : "subscriptions") }
+    }
+
+    Column {
+      visible: !panel.confirmation && panel.tab === 3
+      width: parent.width
+      spacing: panel.gap
+      Heading { text: strings.t("bar") }
+      RowLayout {
+        width: parent.width
+        Repeater {
+          model: ["chart", "meter", "icon"]
+          Action {
+            required property string modelData
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            text: Display.safe(strings.t(modelData))
+            selected: Snitch.prefs.display === modelData
+            onClicked: Snitch.prefs.display = modelData
+          }
+        }
+      }
+      Option { title: strings.t("rates"); checked: Snitch.prefs.rates; onToggled: Snitch.prefs.rates = !checked }
+      Option { title: strings.t("flash"); checked: Snitch.prefs.flash; onToggled: Snitch.prefs.flash = !checked }
+      Option { title: strings.t("live"); checked: Snitch.prefs.live; onToggled: Snitch.prefs.live = !checked }
+      Note { text: strings.t("help") }
+      Note { text: strings.t("scope") }
+      Note { text: strings.t("shortcut") }
+    }
+
+    PanelSeparator {}
+    Action {
+      width: parent.width
+      iconText: "󰏌"
+      text: Display.safe(strings.t("open"))
+      bordered: true
+      onClicked: panel.launch()
+    }
+  }
+}
