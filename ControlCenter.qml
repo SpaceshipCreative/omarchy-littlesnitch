@@ -11,6 +11,11 @@ Flickable {
   signal dismiss()
   property int tab: 0
   property var confirmation: null
+  property var blockSource: null
+  property string problem: ""
+  property string notice: ""
+  readonly property bool editing: !!blockSource
+  readonly property bool browsing: !editing && !confirmation
   readonly property bool online: snapshot.status === "online"
   readonly property bool policyTab: tab === 1 || tab === 2
   readonly property var policies: policyFeed.dataFrame
@@ -21,15 +26,16 @@ Flickable {
   readonly property int gap: Style.space(10)
   readonly property string displayStatus: online ? strings.t(snapshot.disabled ? "off" : "on")
     : strings.t(snapshot.status || "offline")
-  readonly property string viewStatus: online && policyTab ? policies.status : snapshot.status
+  readonly property string viewStatus: online && (policyTab || editing) ? policies.status : snapshot.status
   implicitHeight: body.implicitHeight
   contentHeight: body.implicitHeight
   contentWidth: width
   boundsBehavior: Flickable.StopAtBounds
   clip: true
-  onTabChanged: { confirmation = null; activity.selection = null; contentY = 0 }
+  onTabChanged: { confirmation = null; blockSource = null; notice = ""; activity.recent = false; contentY = 0 }
+  onBlockSourceChanged: { problem = ""; notice = ""; contentY = 0 }
   onConfirmationChanged: contentY = 0
-  onOnlineChanged: if (!online) confirmation = null
+  onOnlineChanged: if (!online) { confirmation = null; blockSource = null }
   onSnapshotChanged: {
     if (confirmation && confirmation.kind === "filter" && snapshot.disabled === confirmation.disabled)
       confirmation = null
@@ -64,11 +70,24 @@ Flickable {
     confirmation = {kind, item, disabled: disabling, title}
   }
 
+  function startBlock(source) {
+    if (!busy && online) blockSource = source || ({})
+  }
+
+  function ruleSummary(rule) {
+    const destination = rule.scope === "any" ? strings.t("anyServer")
+      : strings.t(rule.scope === "domains" ? "domainTree" : rule.scope === "hosts" ? "hostOnly" : "ipOnly").arg(rule.remote)
+    return [processName(rule), destination, strings.t(["", "outgoing", "incoming", "both"][rule.direction]),
+      strings.t("permanent")].join("\n")
+  }
+
   function submit() {
     const c = confirmation
     if (!c || busy || !online) return
     confirmation = null
-    if (c.kind === "filter") Snitch.feed.change({kind: "filter", disabled: c.disabled})
+    if (c.kind === "create") {
+      policyFeed.change({kind: c.kind, item: c.item, before: panel.policies.rules.map(r => r.id)})
+    } else if (c.kind === "filter") Snitch.feed.change({kind: "filter", disabled: c.disabled})
     else policyFeed.change({kind: c.kind, item: c.item})
   }
 
@@ -77,8 +96,22 @@ Flickable {
   LocalFeed {
     transport: Snitch
     id: policyFeed
-    wanted: panel.online && (panel.policyTab || !!pending)
+    wanted: panel.online && (panel.policyTab || panel.editing || !!pending)
     mode: "policies"
+    onReviewed: result => {
+      if (!panel.editing) return
+      if (result.error) panel.problem = result.error
+      else if (result.item) panel.confirmation = {kind: "create", title: "confirmBlock", item: result.item}
+    }
+    onApplied: kind => {
+      if (kind === "create" || kind === "remove") {
+        panel.tab = 1
+        panel.blockSource = null
+        panel.notice = kind === "create" ? "added" : "removed"
+        panel.contentY = 0
+      }
+    }
+    onDataFrameChanged: if (dataFrame.status !== "online" && panel.confirmation?.kind !== "filter") panel.confirmation = null
   }
   LocalFeed {
     transport: Snitch
@@ -154,7 +187,7 @@ Flickable {
       ToggleSwitch {
         visible: panel.online
         checked: panel.online && !panel.snapshot.disabled
-        busy: panel.busy || !!panel.confirmation
+        busy: panel.busy || !panel.browsing
         onToggled: panel.confirmation = { kind: "filter", disabled: checked,
           title: checked ? "disableFilter" : "enableFilter" }
       }
@@ -162,7 +195,8 @@ Flickable {
 
     RowLayout {
       width: parent.width
-      visible: !panel.confirmation
+      visible: panel.browsing
+      enabled: !panel.busy
       spacing: Style.space(2)
       Repeater {
         model: ["activity", "rules", "lists", "settings"]
@@ -179,6 +213,28 @@ Flickable {
     }
 
     PanelSeparator {}
+    Note {
+      visible: !!panel.notice && panel.browsing && !panel.busy
+      text: panel.notice ? strings.t(panel.notice) : ""
+      color: panel.accent
+    }
+    Loader {
+      width: parent.width
+      active: panel.editing
+      visible: active && !panel.confirmation && panel.viewStatus === "online"
+      sourceComponent: QuickBlock {
+        objectName: "quickBlock"
+        source: panel.blockSource
+        busy: panel.busy
+        enabled: !panel.busy
+        problem: panel.problem
+        onCancel: panel.blockSource = null
+        onReview: draft => {
+          panel.problem = ""
+          policyFeed.change({kind: "preview", item: draft})
+        }
+      }
+    }
     Note {
       visible: panel.busy || Snitch.feed.failed || policyFeed.failed
       text: strings.t(panel.busy ? "pending" : "failed")
@@ -204,8 +260,14 @@ Flickable {
           if (!c) return ""
           if (c.kind === "filter") return strings.t(c.disabled ? "disableInfo" : "enableInfo")
           if (c.kind === "list") return c.item.name
+          if (c.kind === "create" || c.kind === "remove") return panel.ruleSummary(c.item)
           return strings.t(c.item.action) + " · " + panel.processName(c.item) + "\n" + panel.target(c.item)
         }
+      }
+      Note {
+        visible: prompt.change?.kind === "create" && panel.snapshot.disabled === true
+        text: strings.t("filterOffRule")
+        color: panel.danger
       }
       RowLayout {
         width: parent.width
@@ -217,7 +279,8 @@ Flickable {
         }
         Action {
           Layout.fillWidth: true
-          text: Display.safe(strings.t(prompt.change?.disabled ? "disable" : "enable"))
+          text: Display.safe(strings.t(prompt.change?.kind === "create" ? "block"
+            : prompt.change?.kind === "remove" ? "remove" : prompt.change?.disabled ? "disable" : "enable"))
           foreground: panel.danger
           bordered: true
           enabled: panel.online && !panel.busy && (prompt.change?.kind === "filter" || panel.policies.status === "online")
@@ -235,6 +298,12 @@ Flickable {
           : panel.viewStatus === "offline" ? "offlineHelp" : "connecting")
       }
       Action {
+        visible: panel.editing
+        width: parent.width
+        text: Display.safe(strings.t("cancel"))
+        onClicked: panel.blockSource = null
+      }
+      Action {
         visible: panel.viewStatus !== "connecting"
         width: parent.width
         text: Display.safe(strings.t("retry"))
@@ -245,19 +314,22 @@ Flickable {
     Column {
       id: activity
       width: parent.width
-      visible: !panel.confirmation && panel.online && panel.tab === 0
+      visible: panel.browsing && panel.online && panel.tab === 0
       spacing: panel.gap
       readonly property var dataSet: panel.snapshot
-      property var selection: null
+      property bool recent: false
+      readonly property bool selection: !!interval.selected
+      readonly property bool compact: recent || selection
+      readonly property var inspection: interval.inspector
       readonly property var interval: details.dataFrame
-      readonly property var apps: interval.apps || []
+      readonly property var apps: (recent ? interval.recent : interval.apps) || []
       readonly property var denials: interval.denied || []
-      readonly property var hosts: selection && interval.selected === selection.id ? interval.hosts || [] : []
+      readonly property var hosts: interval.hosts || []
       readonly property var focusSample: plot.cursor >= 0 ? plot.samples[plot.cursor] : null
       readonly property int focusEnd: focusSample ? dataSet.end - (59 - plot.cursor) * 5 : 0
       onFocusEndChanged: if (details.wanted) focusDelay.restart()
       function selectApp(app) {
-        selection = app
+        panel.contentY = 0
         details.send({kind: "app", id: app ? app.id : null})
       }
       Timer {
@@ -267,6 +339,7 @@ Flickable {
       }
 
       Row {
+        visible: !activity.compact
         width: parent.width
         Metric {
           width: parent.width / 2
@@ -286,6 +359,7 @@ Flickable {
 
       TrafficChart {
         id: plot
+        visible: !activity.compact
         width: parent.width
         height: Style.space(86)
         samples: activity.dataSet.chart || []
@@ -302,6 +376,7 @@ Flickable {
 
       RowLayout {
         width: parent.width
+        visible: !activity.compact
         Plain {
           font.pixelSize: Style.font.bodySmall
           opacity: 0.78
@@ -317,20 +392,57 @@ Flickable {
         }
       }
 
-      PanelSeparator {}
+      PanelSeparator { visible: !activity.compact }
       RowLayout {
-        visible: !!activity.selection
+        visible: activity.selection
         width: parent.width
-        Heading { Layout.fillWidth: true; text: activity.selection?.name || ""; elide: Text.ElideMiddle }
+        Heading { Layout.fillWidth: true; text: activity.interval.current || strings.t("expired"); elide: Text.ElideMiddle }
         Action {
           text: Display.safe(strings.t("back"))
           bordered: true
-          onClicked: activity.selectApp(null)
+          onClicked: { details.send({kind: "back"}); panel.contentY = 0 }
         }
       }
-      Heading { text: strings.t(activity.selection ? "hosts" : "apps") }
       Note {
-        visible: activity.selection ? !activity.hosts.length : !activity.apps.length
+        visible: activity.selection && !!activity.inspection
+        text: activity.inspection ? [activity.inspection.validApp ? panel.processName(activity.inspection) : strings.t("unknownApp"),
+          activity.inspection.dns, activity.inspection.ip,
+          activity.inspection.direction ? strings.t(activity.inspection.direction === 1 ? "outgoing" : "incoming") : ""]
+          .filter(v => v && v !== activity.interval.current).join("\n") : ""
+      }
+      Action {
+        width: parent.width
+        visible: activity.selection
+        enabled: !!activity.inspection && (activity.interval.depth > 1 || activity.inspection.validApp)
+        text: Display.safe(strings.t(activity.interval.depth === 1 ? "blockApp" : "blockConnection"))
+        foreground: panel.danger
+        bordered: true
+        onClicked: panel.startBlock(Object.assign({},activity.inspection,{wholeApp:activity.interval.depth === 1}))
+      }
+      RowLayout {
+        visible: !activity.selection
+        width: parent.width
+        Action {
+          Layout.fillWidth: true
+          text: Display.safe(strings.t(activity.recent ? "back" : "connections"))
+          selected: activity.recent
+          bordered: true
+          onClicked: { activity.recent = !activity.recent; panel.contentY = 0 }
+        }
+        Action {
+          Layout.fillWidth: true
+          text: Display.safe(strings.t("quickBlock"))
+          bordered: true
+          onClicked: panel.startBlock()
+        }
+      }
+      Heading {
+        visible: !activity.selection || !!activity.hosts.length
+        text: strings.t(activity.selection ? "hosts" : activity.recent ? "recent" : "apps")
+      }
+      Note { visible: activity.recent && !activity.selection; text: strings.t("recentHint") }
+      Note {
+        visible: activity.selection ? !activity.hosts.length && activity.interval.depth === 1 : !activity.apps.length
         text: activity.interval.status !== "online" ? strings.t(activity.interval.status || "connecting")
           : strings.t(activity.selection ? "none" : "noApps")
       }
@@ -341,8 +453,11 @@ Flickable {
           required property var modelData
           width: activity.width
           Plain { text: "󰅙"; color: panel.danger; visible: host.modelData.at > 0 }
-          Plain { text: host.modelData.name; elide: Text.ElideMiddle; Layout.fillWidth: true }
-          Plain { text: Snitch.amount(host.modelData.total, false) }
+          HoverHandler { id: hostHover; cursorShape: Qt.PointingHandCursor }
+          TapHandler { onTapped: { details.send({kind: "drill", id: host.modelData.id}); panel.contentY = 0 } }
+          Plain { text: host.modelData.name; elide: Text.ElideMiddle; Layout.fillWidth: true; color: hostHover.hovered ? panel.accent : panel.ink }
+          Plain { text: host.modelData.last ? panel.clockAt(host.modelData.last) : Snitch.amount(host.modelData.total, false) }
+          Plain { text: "›"; color: panel.accent }
         }
       }
       Repeater {
@@ -362,6 +477,7 @@ Flickable {
             elide: Text.ElideMiddle
           }
           Rectangle {
+            visible: !activity.recent
             Layout.preferredWidth: activity.width * 0.24
             height: Style.space(5)
             radius: height / 2
@@ -375,16 +491,16 @@ Flickable {
             }
           }
           Plain {
-            text: Snitch.amount(app.modelData.total, false)
+            text: activity.recent && app.modelData.last ? panel.clockAt(app.modelData.last) : Snitch.amount(app.modelData.total, false)
             Layout.preferredWidth: Style.space(68)
             horizontalAlignment: Text.AlignRight
           }
         }
       }
 
-      PanelSeparator { visible: !activity.selection }
+      PanelSeparator { visible: !activity.compact }
       RowLayout {
-        visible: !activity.selection
+        visible: !activity.compact
         width: parent.width
         Heading { text: strings.t("denied"); Layout.fillWidth: true }
         Heading {
@@ -393,11 +509,11 @@ Flickable {
         }
       }
       Note {
-        visible: !activity.selection && !activity.denials.length && activity.interval.status === "online"
+        visible: !activity.compact && !activity.denials.length && activity.interval.status === "online"
         text: strings.t(activity.interval.blocked ? "noDetails" : "noBlocks")
       }
       Repeater {
-        model: activity.selection ? [] : activity.denials
+        model: activity.compact ? [] : activity.denials
         RowLayout {
           id: denial
           required property var modelData
@@ -419,11 +535,18 @@ Flickable {
 
     Column {
       id: policy
-      visible: !panel.confirmation && panel.online && panel.policyTab && panel.policies.status === "online"
+      visible: panel.browsing && panel.online && panel.policyTab && panel.policies.status === "online"
       width: parent.width
       spacing: panel.gap
       readonly property bool rules: panel.tab === 1
       readonly property var entries: (rules ? panel.policies.rules : panel.policies.lists) || []
+      Action {
+        width: parent.width
+        visible: policy.rules
+        text: Display.safe(strings.t("quickBlock"))
+        bordered: true
+        onClicked: panel.startBlock()
+      }
       Heading {
         text: strings.t(policy.rules ? "rules" : "lists") + "  ·  " + Commons.I18n.formatNumber(policy.entries.length)
       }
@@ -448,6 +571,13 @@ Flickable {
             Note { visible: entry.rule; text: entry.rule ? panel.target(entry.modelData) : "" }
             Note { visible: entry.modelData.id < 1; text: strings.t("factory") }
           }
+          Action {
+            visible: entry.modelData.quick === true && !panel.policies.truncated
+            enabled: !panel.busy
+            text: Display.safe(strings.t("remove"))
+            foreground: panel.danger
+            onClicked: panel.confirmation = {kind:"remove", title:"confirmRemove", item:entry.modelData}
+          }
           ToggleSwitch {
             trackHeight: Style.space(16)
             checked: !entry.modelData.disabled
@@ -462,7 +592,7 @@ Flickable {
     }
 
     Column {
-      visible: !panel.confirmation && panel.tab === 3
+      visible: panel.browsing && panel.tab === 3
       width: parent.width
       spacing: panel.gap
       Heading { text: strings.t("bar") }

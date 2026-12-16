@@ -1,6 +1,6 @@
 // Popup views are separate local subscriptions, so selecting a time window or
 // switching to Rules doesn't change the live chart or the browser's saved scope.
-use crate::{MAX_INT, WINDOW};
+use crate::{quick, MAX_INT, WINDOW};
 use serde::Deserialize;
 use serde_json::{json, value::RawValue, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -36,7 +36,7 @@ fn items(v: &Value) -> impl Iterator<Item = &Value> {
 }
 
 // Ignore large unrelated payloads, in particular the UI's localization
-// catalog and connection inspector. Only materialize operations for this view.
+// catalog. Only materialize operations for this view.
 fn operations<'a>(text: &'a str, accepted: &'a [&str]) -> impl Iterator<Item = Value> + 'a {
     #[derive(Deserialize)]
     struct Tag<'t> {
@@ -61,10 +61,12 @@ struct Row {
     depth: u64,
     name: String,
     expanded: bool,
+    leaf: bool,
     more: bool,
     rx: u64,
     tx: u64,
     blocked: u64,
+    allowed: u64,
 }
 impl Row {
     fn read(v: &Value) -> Option<Self> {
@@ -73,10 +75,12 @@ impl Row {
             depth: v["indentationLevel"].as_u64().filter(|&d| d <= 8)?,
             name: label(&v["title"], 96),
             expanded: v["isExpanded"] == true,
+            leaf: v["isLeaf"] == true,
             more: v["isMoreItems"] == true,
             rx: 0,
             tx: 0,
             blocked: 0,
+            allowed: 0,
         };
         row.update(&v["statistics"]);
         Some(row)
@@ -85,6 +89,7 @@ impl Row {
         self.rx = number(&v["bytesReceived"]);
         self.tx = number(&v["bytesSent"]);
         self.blocked = number(&v["lastBlocked"]);
+        self.allowed = number(&v["lastAllowed"]);
     }
     fn total(&self) -> u64 {
         self.rx + self.tx
@@ -94,12 +99,47 @@ impl Row {
 #[derive(Default)]
 pub struct Focus {
     rows: Vec<Row>,
-    selected: Option<i64>,
+    trail: Vec<i64>,
+    inspector: Option<Value>,
     focus_end: Option<u64>,
     period: Option<(u64, u64)>,
     blocks: u64,
 }
 impl Focus {
+    // Resolve the actual executable and peer from the selected connection.
+    // A title may be abbreviated, localized or shared by several processes.
+    fn inspect(&mut self, op: &Value) {
+        if self.trail.is_empty() || id(&op["row"]) != self.trail.last().copied() {
+            return;
+        }
+        let executable = |key: &str| op[key].as_str().filter(|s| quick::path(s));
+        let name = executable("primaryExecutable");
+        let via = executable("viaExecutable");
+        let valid_app = name.is_some() && (op["viaExecutable"].is_null() || via.is_some());
+        let remote = &op["remoteName"];
+        let dns = remote["value"].as_str().and_then(quick::dns);
+        let ip = op["ipAddress"].as_str().and_then(quick::address);
+        let prefer_ip = ip.is_some()
+            && id(&op["row"])
+                .and_then(|k| self.position(k))
+                .and_then(|i| quick::address(&self.rows[i].name))
+                == ip;
+        self.inspector = Some(
+            json!({"row":op["row"],"name":name,"via":via,"validApp":valid_app,
+            "dns":dns,"domain":remote["type"]=="domain","ip":ip,"preferIp":prefer_ip,
+            "direction":op["isInbound"].as_bool().map(|b| if b {2} else {1})}),
+        );
+    }
+    fn children(&self) -> &[Row] {
+        let Some(pos) = self.trail.last().and_then(|k| self.position(*k)) else {
+            return &[];
+        };
+        let tail = &self.rows[pos + 1..];
+        &tail[..tail
+            .iter()
+            .take_while(|r| r.depth > self.rows[pos].depth)
+            .count()]
+    }
     pub fn select_time(&self, now: u64) -> Value {
         let end = self.focus_end.unwrap_or_else(|| now.saturating_sub(1));
         let width = if self.focus_end.is_some() { 5 } else { WINDOW };
@@ -198,6 +238,7 @@ impl Focus {
             text,
             &[
                 "setTrafficData",
+                "setInspector",
                 "clearConnectionRows",
                 "insertConnectionRows",
                 "removeConnectionRows",
@@ -208,6 +249,7 @@ impl Focus {
         ) {
             match op["update"].as_str().unwrap_or("") {
                 "setTrafficData" => self.history(&op["data"], now),
+                "setInspector" => self.inspect(&op),
                 "clearConnectionRows" => self.rows.clear(),
                 "insertConnectionRows" => self.insert(&op),
                 "updateConnectionRows" => self.update(&op),
@@ -233,30 +275,54 @@ impl Focus {
                 }
                 vec![self.select_time(now)]
             }
-            Some("app") => {
-                let key = if cmd.get("id") == Some(&Value::Null) {
-                    None
-                } else if let Some(k) = id(&cmd["id"]).filter(|&k| {
-                    k > 0
-                        && self
-                            .rows
-                            .iter()
-                            .any(|r| r.id == k && r.depth == 0 && !r.more)
-                }) {
-                    Some(k)
+            Some("app" | "drill" | "back") => {
+                let old = self.trail.last().copied();
+                if cmd["kind"] == "back" {
+                    self.trail.pop();
+                } else if cmd["kind"] == "drill" {
+                    let Some(key) = id(&cmd["id"]).filter(|&key| {
+                        key > 0
+                            && self.children().iter().any(|r| {
+                                r.depth == self.trail.len() as u64 && !r.more && r.id == key
+                            })
+                    }) else {
+                        return vec![];
+                    };
+                    self.trail.push(key);
                 } else {
-                    return vec![];
-                };
+                    let key = if cmd.get("id") == Some(&Value::Null) {
+                        None
+                    } else if let Some(k) = id(&cmd["id"]).filter(|&k| {
+                        k > 0
+                            && self
+                                .rows
+                                .iter()
+                                .any(|r| r.id == k && r.depth == 0 && !r.more)
+                    }) {
+                        Some(k)
+                    } else {
+                        return vec![];
+                    };
+                    self.trail = key.into_iter().collect();
+                }
+                self.inspector = None;
                 let mut actions = vec![];
-                for row in &self.rows {
-                    if row.depth == 0
-                        && ((Some(row.id) == self.selected && self.selected != key && row.expanded)
-                            || (Some(row.id) == key && !row.expanded))
-                    {
+                if let Some(prev) = old.and_then(|k| self.position(k)).map(|i| &self.rows[i]) {
+                    if prev.expanded && !self.trail.contains(&prev.id) {
+                        actions.push(json!({"action":"toggleDisclosure","id":prev.id}));
+                    }
+                }
+                if let Some(row) = self
+                    .trail
+                    .last()
+                    .and_then(|k| self.position(*k))
+                    .map(|i| &self.rows[i])
+                {
+                    actions.push(json!({"action":"selectRow","id":row.id}));
+                    if !row.expanded && !row.leaf {
                         actions.push(json!({"action":"toggleDisclosure","id":row.id}));
                     }
                 }
-                self.selected = key;
                 actions
             }
             _ => vec![],
@@ -266,8 +332,18 @@ impl Focus {
         let (start, end) = self.period?;
         let mut apps = vec![];
         let mut denied = vec![];
-        let mut hosts = vec![];
-        let mut selected = false;
+        let mut recent = vec![];
+        let selected = self
+            .trail
+            .last()
+            .and_then(|k| self.position(*k))
+            .map(|i| &self.rows[i]);
+        let hosts: Vec<_> = self
+            .children()
+            .iter()
+            .filter(|r| r.depth == self.trail.len() as u64 && !r.more && !r.name.is_empty())
+            .collect();
+        let latest = |r: &Row| r.allowed.max(r.blocked);
         let blocked = |r: &Row| {
             if (start..=end).contains(&r.blocked) {
                 r.blocked
@@ -276,38 +352,37 @@ impl Focus {
             }
         };
         for row in &self.rows {
-            if row.depth == 0 {
-                selected = Some(row.id) == self.selected
-            }
             if row.name.is_empty() || row.more {
                 continue;
             }
             if row.depth == 0 {
+                if row.total() > 0 || (start..=end).contains(&latest(row)) {
+                    recent.push(row);
+                }
                 if row.total() > 0 {
                     apps.push(row)
                 }
                 if blocked(row) > 0 {
                     denied.push(row)
                 }
-            } else if row.depth == 1 && selected {
-                hosts.push(row)
             }
         }
-        let list = |mut rows: Vec<&Row>, limit: usize, by_time: bool| {
-            rows.sort_by_cached_key(|r| {
-                std::cmp::Reverse((if by_time { blocked(r) } else { 0 }, r.total()))
-            });
+        let list = |mut rows: Vec<&Row>, limit: usize, rank: &dyn Fn(&Row) -> u64| {
+            rows.sort_by_cached_key(|r| std::cmp::Reverse((rank(r), r.total())));
             rows.into_iter()
                 .take(limit)
                 .map(|r| {
                     json!({"id":r.id,"name":r.name,"rx":r.rx,
-                "tx":r.tx,"total":r.total(),"at":blocked(r)})
+                "tx":r.tx,"total":r.total(),"at":blocked(r),"last":latest(r)})
                 })
                 .collect::<Vec<_>>()
         };
         Some(
-            json!({"start":start,"end":end,"apps":list(apps,5,false),"denied":list(denied,8,true),
-            "hosts":list(hosts,12,true),"selected":self.selected,"blocked":self.blocks}),
+            json!({"start":start,"end":end,"apps":list(apps,5,&Row::total),"denied":list(denied,8,&blocked),
+            "recent":list(recent,48,&latest),"hosts":list(hosts,32,&latest),"selected":self.trail.first(),
+            "depth":self.trail.len(),"current":selected.map(|r| &r.name),"row":selected.map(|r|r.id),
+            "inspector":self.inspector.as_ref().filter(|v| id(&v["row"]) == selected.map(|r|r.id)),
+            "blocked":self.blocks}),
         )
     }
 }
@@ -318,6 +393,8 @@ pub struct Policies {
     lists: BTreeMap<i64, Value>,
     ready: bool,
     truncated: bool,
+    review: Option<Value>,
+    reviewed: Option<Value>,
 }
 impl Policies {
     fn rule(&mut self, r: &Value) {
@@ -328,10 +405,12 @@ impl Policies {
             return;
         }
         let p = &r["remotePattern"];
-        self.rules.insert(key,json!({"id":key,"disabled":disabled,"action":r["action"],
+        let mut row = json!({"id":key,"disabled":disabled,"action":r["action"],
             "name":label(&r["primaryExecutable"],240),"via":label(&r["viaExecutable"],240),
-            "remote":label(&p["value"],160),"scope":label(&p["type"],24),
-            "port":label(&r["port"],48),"direction":number(&r["direction"]),"protocol":number(&r["protocol"])}));
+            "remote":label(&p["value"],253),"scope":label(&p["type"],24),
+            "port":label(&r["port"],48),"direction":number(&r["direction"]),"protocol":number(&r["protocol"])});
+        row["quick"] = Value::Bool(quick::owned(r, &row));
+        self.rules.insert(key, row);
     }
     pub fn receive(&mut self, text: &str) -> bool {
         let mut changed = false;
@@ -374,21 +453,57 @@ impl Policies {
         }
         self.ready && changed
     }
-    pub fn snapshot(&self) -> Option<Value> {
+    pub fn snapshot(&mut self) -> Option<Value> {
         self.ready.then(|| {
             json!({"rules":self.rules.values().rev().collect::<Vec<_>>(),
-            "lists":self.lists.values().collect::<Vec<_>>(),"truncated":self.truncated})
+            "lists":self.lists.values().collect::<Vec<_>>(),"truncated":self.truncated,"review":self.review.take()})
         })
     }
-    pub fn action(&self, cmd: &Value) -> Option<Value> {
+    fn validate(&self, item: &Value) -> Result<Value, &'static str> {
+        let draft = quick::validate(item)?;
+        if self.truncated || self.rules.len() >= POLICY_LIMIT {
+            return Err("tooManyRules");
+        }
+        if self.rules.values().any(|r| quick::matches(r, &draft)) {
+            return Err("duplicate");
+        }
+        Ok(draft)
+    }
+    pub fn action(&mut self, cmd: &Value) -> Option<Value> {
         let item = &cmd["item"];
+        if !self.ready {
+            return None;
+        }
+        match cmd["kind"].as_str()? {
+            "preview" => {
+                self.review = Some(match self.validate(item) {
+                    Ok(draft) => json!({"item":draft}),
+                    Err(message) => json!({"error":message}),
+                });
+                self.reviewed = self.review.as_ref().and_then(|r| r.get("item")).cloned();
+                return None;
+            }
+            "create" => {
+                let review = self.reviewed.take()?;
+                return (review == *item && self.validate(item).is_ok())
+                    .then(|| quick::add(item, crate::now()));
+            }
+            _ => {}
+        }
         let key = id(&item["id"])?;
         // Require the exact confirmed row, including its previous state.
-        if key <= 0 || !self.ready {
+        if key <= 0 {
             return None;
         }
         let disabled = !item["disabled"].as_bool()?;
         match cmd["kind"].as_str()? {
+            "remove"
+                if !self.truncated
+                    && item["quick"] == true
+                    && self.rules.get(&key) == Some(item) =>
+            {
+                Some(json!({"action":"deleteRules","ruleIds":[key]}))
+            }
             "rule" if self.rules.get(&key) == Some(item) => {
                 Some(json!({"action":"setRuleDisabled","ruleId":key,"isDisabled":disabled}))
             }
