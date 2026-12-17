@@ -101,7 +101,9 @@ pub struct Focus {
     rows: Vec<Row>,
     trail: Vec<i64>,
     inspector: Option<Value>,
-    focus_end: Option<u64>,
+    // A chart column under the pointer, as inclusive seconds. The newest
+    // column is still filling, so it can be shorter than five seconds.
+    focus: Option<(u64, u64)>,
     period: Option<(u64, u64)>,
     blocks: u64,
 }
@@ -141,12 +143,14 @@ impl Focus {
             .count()]
     }
     pub fn select_time(&self, now: u64) -> Value {
-        let end = self.focus_end.unwrap_or_else(|| now.saturating_sub(1));
-        let width = if self.focus_end.is_some() { 5 } else { WINDOW };
-        json!({"action":"setExplicitTimeFilter","startSecs":end.saturating_sub(width-1),"endInclusiveSecs":end})
+        let (start, end) = self.focus.unwrap_or_else(|| {
+            let end = now.saturating_sub(1);
+            (end.saturating_sub(WINDOW - 1), end)
+        });
+        json!({"action":"setExplicitTimeFilter","startSecs":start,"endInclusiveSecs":end})
     }
     pub fn follow(&self, now: u64) -> Option<Value> {
-        self.focus_end.is_none().then(|| self.select_time(now))
+        self.focus.is_none().then(|| self.select_time(now))
     }
     fn position(&self, key: i64) -> Option<usize> {
         self.rows.iter().position(|r| r.id == key)
@@ -217,7 +221,7 @@ impl Focus {
             return;
         };
         let n = counts.len() as u64;
-        let width = if self.focus_end.is_some() { 5 } else { WINDOW };
+        let width = self.focus.map_or(WINDOW, |(start, end)| end - start + 1);
         if data["timeQuantum"] != 1
             || n != width
             || start > now
@@ -226,7 +230,7 @@ impl Focus {
             return;
         }
         let end = start + n - 1;
-        if end > now || self.focus_end.is_some_and(|focus| focus != end) {
+        if end > now || self.focus.is_some_and(|focus| focus != (start, end)) {
             return;
         }
         self.period = Some((start, end));
@@ -266,10 +270,16 @@ impl Focus {
         }
         match cmd["kind"].as_str() {
             Some("focus") => {
-                match cmd["end"].as_u64() {
-                    Some(0) => self.focus_end = None,
-                    Some(t) if (now.saturating_sub(WINDOW)..=now).contains(&t) => {
-                        self.focus_end = Some(t)
+                let recent = now.saturating_sub(WINDOW)..=now;
+                match (cmd["start"].as_u64(), cmd["end"].as_u64()) {
+                    (_, Some(0)) => self.focus = None,
+                    (Some(start), Some(end))
+                        if start <= end
+                            && end - start < 5
+                            && recent.contains(&start)
+                            && recent.contains(&end) =>
+                    {
+                        self.focus = Some((start, end))
                     }
                     _ => return vec![],
                 }

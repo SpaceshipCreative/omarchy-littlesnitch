@@ -67,8 +67,37 @@ fn historical_buckets_and_live_events_do_not_overlap() {
         {"update":"trafficEvents","data":[{"type":"traffic","bytesReceived":512},{"type":"blocked"}]}]"#,1000);
     let frame = snapshot(&mut a, 1001);
     assert_eq!(frame["rx"], 512);
-    assert_eq!(frame["chart"][59], json!([612, 10, 5]));
+    // The bucket from 996 is spread over 996-998. The one from 999 overlaps live events.
+    assert_eq!(frame["chart"][58], json!([100, 10, 4]));
+    assert_eq!(frame["chart"][59], json!([512, 0, 1]));
     assert_eq!(frame["flash"], true);
+}
+
+#[test]
+fn chart_columns_are_fixed_spans_of_the_clock() {
+    let mut a = live();
+    // Steady 300 bytes in each three-second bucket, from 690 to 998.
+    let packet = json!([{"update":"setTrafficData","data":{"startTime":230,"timeQuantum":3,
+        "bytesReceived":vec![300; 103],"bytesSent":vec![0; 103],"blockCount":vec![0; 103]}}]);
+    a.receive(&packet.to_string(), 1000);
+    let rx = |a: &mut Activity, now: u64| -> Vec<u64> {
+        snapshot(a, now)["chart"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c[0].as_u64().unwrap())
+            .collect()
+    };
+    let first = rx(&mut a, 1001);
+    // Every whole column holds five seconds of the steady rate.
+    assert!(first[..58].iter().all(|&v| v == 500), "{first:?}");
+    assert_eq!(first[58], 400);
+    // Until the next five-second boundary, the older columns don't move.
+    for now in 1002..=1005 {
+        assert_eq!(rx(&mut a, now)[..59], first[..59]);
+    }
+    // Then the chart scrolls by exactly one column.
+    assert_eq!(rx(&mut a, 1006)[..58], first[1..59]);
 }
 
 #[test]
@@ -176,14 +205,32 @@ fn chart_uses_temporary_selections_only() {
         f.select_time(1000),
         json!({"action":"setExplicitTimeFilter","startSecs":700,"endInclusiveSecs":999})
     );
-    assert!(f.action(&json!({"kind":"focus","end":1}), 1000).is_empty());
+    for bad in [
+        json!({"kind":"focus","end":950}),
+        json!({"kind":"focus","start":1,"end":1}),
+        json!({"kind":"focus","start":951,"end":950}),
+        json!({"kind":"focus","start":945,"end":950}),
+        json!({"kind":"focus","start":1000,"end":1001}),
+    ] {
+        assert!(f.action(&bad, 1000).is_empty(), "{bad}");
+    }
     assert_eq!(
-        f.action(&json!({"kind":"focus","end":950}), 1000),
+        f.action(&json!({"kind":"focus","start":946,"end":950}), 1000),
         [json!({"action":"setExplicitTimeFilter","startSecs":946,"endInclusiveSecs":950})]
     );
     assert!(f.follow(1000).is_none());
     f.receive(r#"[{"update":"setTrafficData","data":{"startTime":946,"timeQuantum":1,"blockCount":[3,0,4,0,1]}}]"#,1000);
     assert_eq!(f.snapshot().unwrap()["blocked"], 8);
+    // The newest column is still filling and can be shorter.
+    f.action(&json!({"kind":"focus","start":995,"end":996}), 1000);
+    f.receive(r#"[{"update":"setTrafficData","data":{"startTime":946,"timeQuantum":1,"blockCount":[3,0,4,0,1]}}]"#,1000);
+    assert_eq!(f.snapshot().unwrap()["start"], 946);
+    f.receive(r#"[{"update":"setTrafficData","data":{"startTime":995,"timeQuantum":1,"blockCount":[2,0]}}]"#,1000);
+    let s = f.snapshot().unwrap();
+    assert_eq!(
+        (s["start"].clone(), s["end"].clone(), s["blocked"].clone()),
+        (json!(995), json!(996), json!(2))
+    );
     f.action(&json!({"kind":"focus","end":0}), 1000);
     assert!(f.follow(1002).is_some());
 }

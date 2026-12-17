@@ -375,6 +375,15 @@ fn run() -> io::Result<()> {
 }
 
 fn main() {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--version")
+    {
+        // build.sh stamps a hash of the backend source, see source-hash.sh.
+        let source = option_env!("SNITCH_SOURCE").unwrap_or("unstamped");
+        println!("snitch-bridge {} {source}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     // Don't log traffic, policy contents or protocol errors to the shell.
     if run().is_err() {
         std::process::exit(1)

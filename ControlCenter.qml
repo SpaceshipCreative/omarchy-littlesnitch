@@ -326,7 +326,9 @@ Flickable {
       readonly property var denials: interval.denied || []
       readonly property var hosts: interval.hosts || []
       readonly property var focusSample: plot.cursor >= 0 ? plot.samples[plot.cursor] : null
-      readonly property int focusEnd: focusSample ? dataSet.end - (59 - plot.cursor) * 5 : 0
+      // Chart columns are fixed five-second spans; the newest is still filling.
+      readonly property int focusStart: focusSample ? (Math.floor(dataSet.end / 5) - 59 + plot.cursor) * 5 : 0
+      readonly property int focusEnd: focusSample ? Math.min(focusStart + 4, dataSet.end) : 0
       onFocusEndChanged: if (details.wanted) focusDelay.restart()
       function selectApp(app) {
         panel.contentY = 0
@@ -335,7 +337,7 @@ Flickable {
       Timer {
         id: focusDelay
         interval: 140
-        onTriggered: details.send({kind: "focus", end: activity.focusEnd})
+        onTriggered: details.send({kind: "focus", start: activity.focusStart, end: activity.focusEnd})
       }
 
       Row {
@@ -382,7 +384,7 @@ Flickable {
           opacity: 0.78
           Layout.fillWidth: true
           text: !activity.dataSet.ready ? strings.t("unavailable")
-            : activity.focusSample ? panel.clockAt(activity.focusEnd - 4)
+            : activity.focusSample ? panel.clockAt(activity.focusStart)
               + " – " + panel.clockAt(activity.focusEnd) : strings.t("window")
         }
         Plain {

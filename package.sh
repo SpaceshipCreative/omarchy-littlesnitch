@@ -6,6 +6,12 @@ export LC_ALL=C
 id=$(jq -er .id manifest.json)
 version=$(jq -er .version manifest.json)
 [[ $id == spacedragon.littlesnitch && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+cargo_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' backend/Cargo.toml | head -n 1)
+if [[ $cargo_version != "$version" ]]; then
+  echo "backend/Cargo.toml has version $cargo_version but manifest.json has $version" >&2
+  exit 1
+fi
+source=$(backend/source-hash.sh)
 mkdir -p dist
 archives=()
 for arch in aarch64 x86_64; do
@@ -16,6 +22,10 @@ for arch in aarch64 x86_64; do
     *) echo "Wrong or missing executable for $arch ($machine)" >&2; exit 1 ;;
   esac
   [[ -x $bridge && ! -L $bridge ]]
+  if ! grep -qaF "$source" "$bridge"; then
+    echo "$bridge was not built from the current source. Run ./build.sh for $arch." >&2
+    exit 1
+  fi
   archive="$id-$version-linux-$arch.tar.gz"
   # The standalone archives start the one native binary directly from QML.
   tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
