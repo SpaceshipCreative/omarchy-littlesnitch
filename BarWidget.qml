@@ -13,6 +13,7 @@ BarWidget {
   property string display: Snitch.prefs.display
   property bool rates: Snitch.prefs.rates
   property bool popupOpen: false
+  readonly property bool opened: popupOpen && popup.visible
   readonly property bool online: snapshot.status === "online"
   readonly property bool warning: online && snapshot.disabled === true
   readonly property bool blocked: online && snapshot.flash === true && Snitch.prefs.flash
@@ -23,6 +24,7 @@ BarWidget {
   readonly property string icon: warning ? "󰀪" : blocked ? "󰅙" : online ? "󰳈"
     : snapshot.status === "idle" || snapshot.status === "connecting" ? "󰒙" : "󰦜"
 
+  function open() { popupOpen = true }
   function close() { popupOpen = false }
   Component.onCompleted: Snitch.bars++
   onPopupOpenChanged: Snitch.popups += popupOpen ? 1 : -1
@@ -50,7 +52,8 @@ BarWidget {
         root.close()
         Snitch.openMonitor()
       } else if (mouseButton === Qt.LeftButton) {
-        root.popupOpen = !root.popupOpen
+        if (root.popupOpen) root.close()
+        else root.open()
       }
     }
 
@@ -96,19 +99,23 @@ BarWidget {
     }
   }
 
-  PopupCard {
+  // Omarchy handles keyboard focus and outside clicks on this layer.
+  // An extra xdg-popup grab can dismiss the window during the opening click.
+  KeyboardPanel {
     id: popup
     anchorItem: root
     bar: root.bar
     owner: root
     open: root.popupOpen
-    grabFocus: true
+    focusTarget: panel
+    onVisibleChanged: if (!visible && root.popupOpen) root.close()
     contentWidth: fittedContentWidth(Style.space(386))
     contentHeight: fittedContentHeight(panel.item ? panel.item.implicitHeight : 0)
     Loader {
       id: panel
       anchors.fill: parent
       active: popup.visible || root.popupOpen
+      Keys.onEscapePressed: root.close()
       sourceComponent: ControlCenter {
         snapshot: root.snapshot
         onDismiss: root.close()
