@@ -55,6 +55,11 @@ pub struct Activity {
     samples: [Slot; SLOTS],
     disabled: Option<bool>,
     coarse: bool,
+    // The daemon re-sends its history every few seconds. With coarse buckets,
+    // live events fill the chart from the first history at this bucket width,
+    // so later copies may only seed buckets that had ended by then.
+    quantum: u32,
+    live_since: u64,
     flash: bool,
     ready: bool,
 }
@@ -85,6 +90,8 @@ impl Activity {
             samples: [Slot::default(); SLOTS],
             disabled: None,
             coarse: false,
+            quantum: 0,
+            live_since: 0,
             flash: false,
             ready: false,
         }
@@ -120,18 +127,20 @@ impl Activity {
         }
         self.ready = true;
         self.coarse = h.time_quantum > 1;
+        if !self.coarse || h.time_quantum != self.quantum {
+            self.samples.fill(Slot::default());
+            self.live_since = now;
+        }
+        self.quantum = h.time_quantum;
         // Seed the chart from completed buckets at their native timestamps.
         // For coarser history, live events provide the one-second meter.
         let width = u64::from(h.time_quantum);
         if width > 5 {
             return;
         }
-        if !self.coarse {
-            self.samples.fill(Slot::default());
-        }
         for i in n.saturating_sub(SLOTS)..n {
             let stamp = (h.start_time + i as u64) * width;
-            if self.coarse && stamp + width > now {
+            if self.coarse && stamp + width > self.live_since {
                 continue;
             }
             self.sample(

@@ -588,7 +588,10 @@ Flickable {
           }
         }
       }
-      Note { text: strings.t(panel.policies.truncated ? "truncated" : policy.rules ? "editor" : "subscriptions") }
+      Note {
+        text: strings.t((policy.rules ? panel.policies.truncated : panel.policies.listsTruncated) ? "truncated"
+          : policy.rules ? "editor" : "subscriptions")
+      }
     }
 
     Column {

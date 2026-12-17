@@ -15,6 +15,10 @@ Singleton {
   property int nextChannel: 1
   property bool stopping: false
 
+  // Live bar updates keep this feed open after the popup closes. Forget an
+  // unconfirmed change then, as stopping the feed does with them off.
+  onPopupsChanged: if (!popups) activity.failed = false
+
   Settings {
     id: settings
     location: "file://" + (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config")

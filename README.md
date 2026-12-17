@@ -16,7 +16,7 @@ To update a Git installation, run `omarchy plugin update spacedragon.littlesnitc
 
 ### Download a single architecture
 
-Download the [x86-64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.1/spacedragon.littlesnitch-1.3.1-linux-x86_64.tar.gz) or the [AArch64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.1/spacedragon.littlesnitch-1.3.1-linux-aarch64.tar.gz) and [SHA256SUMS](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.1/SHA256SUMS). Each archive contains the full widget and one native executable. No compilation is needed.
+Download the [x86-64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.2/spacedragon.littlesnitch-1.3.2-linux-x86_64.tar.gz) or the [AArch64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.2/spacedragon.littlesnitch-1.3.2-linux-aarch64.tar.gz) and [SHA256SUMS](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.2/SHA256SUMS). Each archive contains the full widget and one native executable. No compilation is needed.
 
 For a fresh installation, run the following from the download directory. It checks the archive for the current CPU and stops if the plugin directory already exists. Archive installations require manual updates.
 
@@ -24,7 +24,7 @@ For a fresh installation, run the following from the download directory. It chec
 (
   set -eu
   id=spacedragon.littlesnitch
-  archive="$id-1.3.1-linux-$(uname -m).tar.gz"
+  archive="$id-1.3.2-linux-$(uname -m).tar.gz"
   grep -F "  $archive" SHA256SUMS | sha256sum --check -
   plugins="$HOME/.config/omarchy/plugins"
   mkdir -p "$plugins"
@@ -78,12 +78,13 @@ rustup target add x86_64-unknown-linux-musl
 ./package.sh
 ```
 
-`dist/` contains the two archives and `SHA256SUMS`. See `THIRD-PARTY.txt` for dependency notices. The following checks run without contacting the daemon. The tooltip check uses Node.js and the bundle check uses Omarchy's manifest validator.
+`dist/` contains the two archives and `SHA256SUMS`. See `THIRD-PARTY.txt` for dependency notices. The following checks run without contacting the daemon. The tooltip check uses Node.js, the feed check runs Omarchy Shell without a display, and the bundle check uses Omarchy's manifest validator.
 
 ```sh
 cargo test --manifest-path backend/Cargo.toml --locked
 cargo clippy --manifest-path backend/Cargo.toml --locked --all-targets -- -D warnings
 node tests/tooltip.cjs
+./tests/feed.sh
 ./tests/bundles.sh
 ```
 

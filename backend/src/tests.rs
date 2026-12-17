@@ -72,6 +72,38 @@ fn historical_buckets_and_live_events_do_not_overlap() {
 }
 
 #[test]
+fn resent_coarse_history_does_not_count_live_seconds_twice() {
+    let mut a = live();
+    // Three-second buckets from 993. Bucket indexes, not seconds, as the daemon sends them.
+    let history = |rx: &[u64]| {
+        let zero = vec![0; rx.len()];
+        json!([{"update":"setTrafficData","data":{"startTime":331,"timeQuantum":3,
+            "bytesReceived":rx,"bytesSent":zero,"blockCount":zero}}])
+        .to_string()
+    };
+    let event = r#"[{"update":"trafficEvents","data":[{"type":"traffic","rowId":1,"bytesReceived":100,"bytesSent":0}]}]"#;
+    let total = |a: &mut Activity| -> u64 {
+        let chart = snapshot(a, 1003)["chart"].clone();
+        chart
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c[0].as_u64().unwrap())
+            .sum()
+    };
+    // Connect at 997, inside the bucket that started at 996.
+    a.receive(&history(&[300, 50]), 997);
+    for now in 997..1003 {
+        a.receive(event, now);
+    }
+    assert_eq!(total(&mut a), 900);
+    // The daemon re-sends its history every few seconds, now with the
+    // buckets completed while live events were already being counted.
+    a.receive(&history(&[300, 250, 300, 300]), 1003);
+    assert_eq!(total(&mut a), 900);
+}
+
+#[test]
 fn filter_changes_require_explicit_state() {
     let cmd = json!({"kind":"filter","disabled":true});
     assert_eq!(Activity::new().action(&cmd), None);
@@ -345,6 +377,37 @@ fn quick_block_rejects_ambiguous_or_broad_input() {
         v["direction"] = d;
         assert!(quick::validate(&v).is_err());
     }
+}
+
+#[test]
+fn a_complete_list_from_the_daemon_clears_truncation() {
+    let set = |n: i64| {
+        let rules: Vec<_> = (1..=n)
+            .map(|i| json!({"id":i,"action":"deny","isDisabled":false}))
+            .collect();
+        json!([{"update":"setRules","rules":rules}]).to_string()
+    };
+    let mut p = Policies::default();
+    p.receive(&set(300));
+    let state = p.snapshot().unwrap();
+    assert_eq!(state["truncated"], true);
+    assert_eq!(state["rules"].as_array().unwrap().len(), 256);
+    assert_eq!(preview(&mut p, &draft())["error"], "tooManyRules");
+    // Removals can't complete the list: the rules left out are unknown.
+    p.receive(r#"[{"update":"updateRules","rulesRemoved":[1,2,3]}]"#);
+    assert_eq!(preview(&mut p, &draft())["error"], "tooManyRules");
+    p.receive(&set(10));
+    assert_eq!(p.snapshot().unwrap()["truncated"], false);
+    assert!(preview(&mut p, &draft())["item"].is_object());
+    // Blocklists are counted on their own and leave Quick Block alone.
+    let lists: Vec<_> = (1..=300)
+        .map(|i| json!({"id":i,"name":format!("List {i}"),"disabled":false}))
+        .collect();
+    p.receive(&json!([{"update":"setBlocklists","blocklists":lists}]).to_string());
+    let state = p.snapshot().unwrap();
+    assert_eq!(state["truncated"], false);
+    assert_eq!(state["listsTruncated"], true);
+    assert!(preview(&mut p, &draft())["item"].is_object());
 }
 
 #[test]
