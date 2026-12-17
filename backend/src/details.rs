@@ -392,7 +392,10 @@ pub struct Policies {
     rules: BTreeMap<i64, Value>,
     lists: BTreeMap<i64, Value>,
     ready: bool,
-    truncated: bool,
+    // More entries than the popup keeps. Only a complete list from the daemon
+    // clears this: the entries left out are unknown.
+    rules_truncated: bool,
+    lists_truncated: bool,
     review: Option<Value>,
     reviewed: Option<Value>,
 }
@@ -417,9 +420,10 @@ impl Policies {
         for op in operations(text, &["setBlocklists", "setRules", "updateRules"]) {
             if op["update"] == "setBlocklists" {
                 self.lists.clear();
+                self.lists_truncated = false;
                 for b in items(&op["blocklists"]) {
                     if self.lists.len() == POLICY_LIMIT {
-                        self.truncated = true;
+                        self.lists_truncated = true;
                         break;
                     }
                     let (Some(key), Some(disabled)) = (id(&b["id"]), b["disabled"].as_bool())
@@ -436,6 +440,7 @@ impl Policies {
                 let replace = op["update"] == "setRules";
                 if replace {
                     self.rules.clear();
+                    self.rules_truncated = false;
                     self.ready = true;
                 }
                 for key in items(&op["rulesRemoved"]).filter_map(id) {
@@ -443,7 +448,7 @@ impl Policies {
                 }
                 for r in items(&op[if replace { "rules" } else { "rulesAdded" }]) {
                     if self.rules.len() == POLICY_LIMIT {
-                        self.truncated = true;
+                        self.rules_truncated = true;
                         break;
                     }
                     self.rule(r)
@@ -456,12 +461,13 @@ impl Policies {
     pub fn snapshot(&mut self) -> Option<Value> {
         self.ready.then(|| {
             json!({"rules":self.rules.values().rev().collect::<Vec<_>>(),
-            "lists":self.lists.values().collect::<Vec<_>>(),"truncated":self.truncated,"review":self.review.take()})
+            "lists":self.lists.values().collect::<Vec<_>>(),"truncated":self.rules_truncated,
+            "listsTruncated":self.lists_truncated,"review":self.review.take()})
         })
     }
     fn validate(&self, item: &Value) -> Result<Value, &'static str> {
         let draft = quick::validate(item)?;
-        if self.truncated || self.rules.len() >= POLICY_LIMIT {
+        if self.rules_truncated || self.rules.len() >= POLICY_LIMIT {
             return Err("tooManyRules");
         }
         if self.rules.values().any(|r| quick::matches(r, &draft)) {
@@ -498,7 +504,7 @@ impl Policies {
         let disabled = !item["disabled"].as_bool()?;
         match cmd["kind"].as_str()? {
             "remove"
-                if !self.truncated
+                if !self.rules_truncated
                     && item["quick"] == true
                     && self.rules.get(&key) == Some(item) =>
             {
