@@ -140,15 +140,17 @@ impl Activity {
         }
         for i in n.saturating_sub(SLOTS)..n {
             let stamp = (h.start_time + i as u64) * width;
-            if self.coarse && stamp + width > self.live_since {
+            let values = [h.bytes_received[i], h.bytes_sent[i], h.block_count[i]];
+            if self.coarse && stamp + width > self.live_since || values.iter().any(|v| *v > MAX_INT)
+            {
                 continue;
             }
-            self.sample(
-                stamp,
-                [h.bytes_received[i], h.bytes_sent[i], h.block_count[i]],
-                false,
-                now,
-            );
+            // Spread a bucket over its seconds. A whole bucket on its first
+            // second puts one or two buckets in alternate chart columns.
+            for second in 0..width {
+                let share = values.map(|v| v / width + u64::from(second < v % width));
+                self.sample(stamp + second, share, false, now);
+            }
         }
     }
 
@@ -231,11 +233,14 @@ impl Activity {
             flash: std::mem::take(&mut self.flash),
             chart: [[0; 3]; 60],
         };
+        // Columns are fixed five-second spans of the clock, so a second stays in
+        // one column and only the newest column grows between snapshots.
+        let last = end / 5;
         for slot in &self.samples {
-            if slot.stamp > end || slot.stamp + WINDOW <= end {
+            if slot.stamp > end || last - slot.stamp / 5 >= 60 {
                 continue;
             }
-            let col = &mut out.chart[59 - (end - slot.stamp) as usize / 5];
+            let col = &mut out.chart[59 - (last - slot.stamp / 5) as usize];
             for (dest, n) in col.iter_mut().zip(slot.values) {
                 *dest += n;
             }
