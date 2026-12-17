@@ -16,7 +16,7 @@ To update a Git installation, run `omarchy plugin update spacedragon.littlesnitc
 
 ### Download a single architecture
 
-Download the [x86-64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.0/spacedragon.littlesnitch-1.3.0-linux-x86_64.tar.gz) or the [AArch64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.0/spacedragon.littlesnitch-1.3.0-linux-aarch64.tar.gz) and [SHA256SUMS](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.0/SHA256SUMS). Each archive contains the full widget and one native executable. No compilation is needed.
+Download the [x86-64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.1/spacedragon.littlesnitch-1.3.1-linux-x86_64.tar.gz) or the [AArch64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.1/spacedragon.littlesnitch-1.3.1-linux-aarch64.tar.gz) and [SHA256SUMS](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.1/SHA256SUMS). Each archive contains the full widget and one native executable. No compilation is needed.
 
 For a fresh installation, run the following from the download directory. It checks the archive for the current CPU and stops if the plugin directory already exists. Archive installations require manual updates.
 
@@ -24,7 +24,7 @@ For a fresh installation, run the following from the download directory. It chec
 (
   set -eu
   id=spacedragon.littlesnitch
-  archive="$id-1.3.0-linux-$(uname -m).tar.gz"
+  archive="$id-1.3.1-linux-$(uname -m).tar.gz"
   grep -F "  $archive" SHA256SUMS | sha256sum --check -
   plugins="$HOME/.config/omarchy/plugins"
   mkdir -p "$plugins"
@@ -86,3 +86,5 @@ cargo clippy --manifest-path backend/Cargo.toml --locked --all-targets -- -D war
 node tests/tooltip.cjs
 ./tests/bundles.sh
 ```
+
+Run `./tests/popup.sh` in an unlocked Omarchy session to check opening, Connections, Quick Block keyboard focus, closing and reopening. It displays a temporary bar and panel for a few seconds using simulated data. Leave the panel undisturbed until the test finishes.
