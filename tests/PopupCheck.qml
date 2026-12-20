@@ -99,8 +99,8 @@ ShellRoot {
         Qt.quit()
       } else {
         root.verifyOpen()
-        if (n === 5) root.click("Connections")
-        if (n === 6) root.click("Back")
+        if (n === 5) root.click("View & block connections")
+        if (n === 6) root.click("Back to Activity")
         if (n === 7) root.click("Quick Block")
         if (n === 8) {
           const destination = root.find(root.content(), item => item.objectName === "destination")

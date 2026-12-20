@@ -505,3 +505,55 @@ fn connection_picker_uses_selected_inspector_and_rejects_stale_rows() {
     );
     assert!(f.snapshot().unwrap()["inspector"].is_null());
 }
+
+#[test]
+fn warnings_use_complete_destinations_and_current_interval_only() {
+    let mut f = details();
+    f.action(&json!({"kind":"app","id":1}), 1000);
+    let long = format!("{}.{}.example.org", "a".repeat(60), "b".repeat(60));
+    f.receive(&json!([{"update":"insertConnectionRows","afterId":1,"rows":[
+        {"id":4,"title":"Mail.Example.org.","indentationLevel":1,"statistics":{"lastBlocked":999,"lastAllowed":698}},
+        {"id":5,"title":"192.0.2.7","indentationLevel":1},
+        {"id":6,"title":"bad\u{202e}.org","indentationLevel":1},
+        {"id":7,"title":long,"indentationLevel":1}
+    ]}]).to_string(), 1000);
+    let s = f.snapshot().unwrap();
+    let rows = s["hosts"].as_array().unwrap();
+    let hint = |id: u64| &rows.iter().find(|r| r["id"] == id).unwrap()["indicator"];
+    assert_eq!(hint(4), "mail.example.org");
+    assert_eq!(hint(5), "192.0.2.7");
+    assert!(hint(6).is_null() && hint(7).is_null());
+    f.action(&json!({"kind":"drill","id":4}), 1000);
+    assert!(f.snapshot().unwrap()["inspector"].is_null());
+    f.receive(
+        r#"[{"update":"setInspector","row":4,"ipAddress":"192.0.2.0/24",
+        "remoteName":{"type":"host","value":"Mail.Example.org."}}]"#,
+        1000,
+    );
+    let s = &f.snapshot().unwrap()["inspector"];
+    assert!(s["ip"].is_null());
+    assert_eq!(s["blocked"], true);
+    assert_eq!(s["allowed"], false);
+    f.receive(
+        r#"[{"update":"updateConnectionRows","statistics":[
+        {"id":4,"statistics":{"lastAllowed":999,"lastBlocked":998}}]}]"#,
+        1000,
+    );
+    let s = &f.snapshot().unwrap()["inspector"];
+    assert_eq!(s["allowed"], true);
+    assert_eq!(s["blocked"], true);
+    f.receive(
+        r#"[{"update":"updateConnectionRows","rows":[{"id":4,"title":"new.example.org"}]}]"#,
+        1000,
+    );
+    assert!(f.snapshot().unwrap()["inspector"].is_null());
+    let select = r#"[{"update":"setInspector","row":4,"ipAddress":"192.0.2.8"}]"#;
+    f.receive(select, 1000);
+    assert_eq!(f.snapshot().unwrap()["inspector"]["ip"], "192.0.2.8");
+    f.receive(r#"[{"update":"insertConnectionRows","afterId":1,"rows":[{"id":4,"title":"other.net","indentationLevel":1}]}]"#,1000);
+    assert!(f.snapshot().unwrap()["inspector"].is_null());
+    f.receive(select, 1000);
+    f.receive(r#"[{"update":"removeConnectionRows","startId":4,"endId":4},
+        {"update":"insertConnectionRows","afterId":1,"rows":[{"id":4,"title":"other.net","indentationLevel":1}]}]"#,1000);
+    assert!(f.snapshot().unwrap()["inspector"].is_null());
+}

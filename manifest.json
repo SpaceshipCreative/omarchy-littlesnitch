@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "spacedragon.littlesnitch",
   "name": "Little Snitch",
-  "version": "1.3.3",
+  "version": "1.4.0",
   "author": "spacedragon",
-  "description": "Live traffic, recent blocks and network filter controls for Little Snitch for Linux",
+  "description": "Inspect traffic, block connections and review optional local warnings in Little Snitch for Linux",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },
   "barWidget": {

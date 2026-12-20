@@ -5,7 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "Display.js" as Display
 
-Flickable {
+Item {
   id: panel
   required property var snapshot
   signal dismiss()
@@ -27,11 +27,9 @@ Flickable {
   readonly property string displayStatus: online ? strings.t(snapshot.disabled ? "off" : "on")
     : strings.t(snapshot.status || "offline")
   readonly property string viewStatus: online && (policyTab || editing) ? policies.status : snapshot.status
-  implicitHeight: body.implicitHeight
-  contentHeight: body.implicitHeight
-  contentWidth: width
-  boundsBehavior: Flickable.StopAtBounds
-  clip: true
+  readonly property bool connections: browsing && online && tab === 0 && activity.compact
+  property alias contentY: scroll.contentY
+  implicitHeight: scroll.y + body.implicitHeight
   onTabChanged: { confirmation = null; blockSource = null; notice = ""; activity.recent = false; contentY = 0 }
   onBlockSourceChanged: { problem = ""; notice = ""; contentY = 0 }
   onConfirmationChanged: contentY = 0
@@ -92,7 +90,17 @@ Flickable {
   }
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
-  WheelScroll { flickable: panel }
+  Flickable {
+    id: scroll
+    y: navigation.visible ? navigation.height + panel.gap : 0
+    width: parent.width
+    height: Math.max(0, parent.height - y)
+    contentHeight: body.implicitHeight
+    contentWidth: width
+    boundsBehavior: Flickable.StopAtBounds
+    clip: true
+    WheelScroll { flickable: scroll }
+  }
   LocalFeed {
     transport: Snitch
     id: policyFeed
@@ -127,6 +135,31 @@ Flickable {
     verticalPadding: Style.space(6)
     opacity: enabled ? 1 : 0.55
   }
+  component BackButton: Action {
+    iconText: Commons.I18n.rightToLeft ? "→" : "←"
+    bordered: true
+    focusable: true
+  }
+  component ConnectionRow: RowLayout {
+    id: row
+    signal activated()
+    readonly property bool highlighted: hover.hovered || activeFocus
+    Accessible.role: Accessible.Button
+    Accessible.onPressAction: row.activated()
+    activeFocusOnTab: true
+    Keys.onReturnPressed: activated()
+    Keys.onEnterPressed: activated()
+    Keys.onSpacePressed: activated()
+    onActiveFocusChanged: {
+      if (!activeFocus) return
+      const top = mapToItem(scroll.contentItem, 0, 0).y
+      if (top < scroll.contentY) scroll.contentY = top
+      else if (top + height > scroll.contentY + scroll.height)
+        scroll.contentY = top + height - scroll.height
+    }
+    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+    TapHandler { onTapped: row.activated() }
+  }
   component Heading: Plain {
     font.bold: true
     font.pixelSize: Style.font.subtitle
@@ -160,13 +193,37 @@ Flickable {
     }
   }
 
+  // Stay reachable even when the list of recent apps fills the popup.
+  RowLayout {
+    id: navigation
+    width: panel.width
+    visible: panel.connections
+    spacing: panel.gap
+    BackButton {
+      Layout.fillWidth: true
+      text: Display.safe(strings.t("backActivity"))
+      foreground: panel.accent
+      onClicked: {
+        activity.recent = false
+        activity.selectApp(null)
+      }
+    }
+    Action {
+      text: Display.safe(strings.t("quickBlock"))
+      bordered: true
+      onClicked: panel.startBlock()
+    }
+  }
+
   Column {
     id: body
+    parent: scroll.contentItem
     width: panel.width
     spacing: panel.gap
 
     RowLayout {
       width: parent.width
+      visible: !panel.connections
       spacing: panel.gap
       Plain {
         text: panel.online ? (panel.snapshot.disabled ? "󰀪" : "󰳈") : "󰦜"
@@ -195,7 +252,7 @@ Flickable {
 
     RowLayout {
       width: parent.width
-      visible: panel.browsing
+      visible: panel.browsing && !panel.connections
       enabled: !panel.busy
       spacing: Style.space(2)
       Repeater {
@@ -212,7 +269,12 @@ Flickable {
       }
     }
 
-    PanelSeparator {}
+    PanelSeparator { visible: !panel.connections }
+    Note {
+      visible: panel.connections && panel.snapshot.disabled === true
+      text: strings.t("off")
+      color: panel.danger
+    }
     Note {
       visible: !!panel.notice && panel.browsing && !panel.busy
       text: panel.notice ? strings.t(panel.notice) : ""
@@ -325,6 +387,7 @@ Flickable {
       readonly property var apps: (recent ? interval.recent : interval.apps) || []
       readonly property var denials: interval.denied || []
       readonly property var hosts: interval.hosts || []
+      readonly property bool checks: visible && selection && Snitch.prefs.checkDestinations
       readonly property var focusSample: plot.cursor >= 0 ? plot.samples[plot.cursor] : null
       // Chart columns are fixed five-second spans; the newest is still filling.
       readonly property int focusStart: focusSample ? (Math.floor(dataSet.end / 5) - 59 + plot.cursor) * 5 : 0
@@ -338,6 +401,14 @@ Flickable {
         id: focusDelay
         interval: 140
         onTriggered: details.send({kind: "focus", start: activity.focusStart, end: activity.focusEnd})
+      }
+      ProfileTask {
+        id: rowCheck
+        request: {
+          if (!activity.checks || !activity.hosts.length) return null
+          const names = activity.hosts.map(h => h.indicator).filter(Boolean).sort()
+          return names.length ? {action: "rows", names} : null
+        }
       }
 
       Row {
@@ -399,9 +470,9 @@ Flickable {
         visible: activity.selection
         width: parent.width
         Heading { Layout.fillWidth: true; text: activity.interval.current || strings.t("expired"); elide: Text.ElideMiddle }
-        Action {
-          text: Display.safe(strings.t("back"))
-          bordered: true
+        BackButton {
+          visible: activity.recent || activity.interval.depth > 1
+          text: Display.safe(strings.t(activity.interval.depth === 1 ? "allApps" : "back"))
           onClicked: { details.send({kind: "back"}); panel.contentY = 0 }
         }
       }
@@ -412,9 +483,15 @@ Flickable {
           activity.inspection.direction ? strings.t(activity.inspection.direction === 1 ? "outgoing" : "incoming") : ""]
           .filter(v => v && v !== activity.interval.current).join("\n") : ""
       }
+      ConnectionReview {
+        width: parent.width
+        peer: activity.checks && activity.interval.depth > 1 && (activity.inspection?.dns || activity.inspection?.ip)
+          ? activity.inspection : null
+      }
       Action {
         width: parent.width
         visible: activity.selection
+        focusable: true
         enabled: !!activity.inspection && (activity.interval.depth > 1 || activity.inspection.validApp)
         text: Display.safe(strings.t(activity.interval.depth === 1 ? "blockApp" : "blockConnection"))
         foreground: panel.danger
@@ -422,17 +499,17 @@ Flickable {
         onClicked: panel.startBlock(Object.assign({},activity.inspection,{wholeApp:activity.interval.depth === 1}))
       }
       RowLayout {
-        visible: !activity.selection
+        visible: !activity.compact
         width: parent.width
         Action {
           Layout.fillWidth: true
-          text: Display.safe(strings.t(activity.recent ? "back" : "connections"))
-          selected: activity.recent
+          text: Display.safe(strings.t("connections"))
+          foreground: panel.accent
+          focusable: true
           bordered: true
-          onClicked: { activity.recent = !activity.recent; panel.contentY = 0 }
+          onClicked: { activity.recent = true; panel.contentY = 0 }
         }
         Action {
-          Layout.fillWidth: true
           text: Display.safe(strings.t("quickBlock"))
           bordered: true
           onClicked: panel.startBlock()
@@ -444,38 +521,62 @@ Flickable {
       }
       Note { visible: activity.recent && !activity.selection; text: strings.t("recentHint") }
       Note {
+        visible: !!rowCheck.result.matches?.length
+        text: strings.t("listWarning")
+        color: panel.danger
+      }
+      Note {
+        visible: activity.checks && activity.interval.depth === 1
+          && (rowCheck.result.error || rowCheck.result.state === "missing" || rowCheck.result.state === "expired")
+        text: strings.t(rowCheck.result.error ? "checkError" : rowCheck.result.state === "expired" ? "expiredLists" : "missingLists")
+      }
+      Note {
         visible: activity.selection ? !activity.hosts.length && activity.interval.depth === 1 : !activity.apps.length
         text: activity.interval.status !== "online" ? strings.t(activity.interval.status || "connecting")
           : strings.t(activity.selection ? "none" : "noApps")
       }
       Repeater {
         model: activity.hosts
-        RowLayout {
+        ConnectionRow {
           id: host
           required property var modelData
           width: activity.width
+          Accessible.name: strings.t("reviewDestination").arg(modelData.name)
+          onActivated: {
+            details.send({kind: "drill", id: modelData.id})
+            panel.contentY = 0
+          }
+          Plain {
+            visible: !!rowCheck.result.matches?.includes(host.modelData.indicator)
+            text: "󰀪"
+            color: panel.danger
+          }
           Plain { text: "󰅙"; color: panel.danger; visible: host.modelData.at > 0 }
-          HoverHandler { id: hostHover; cursorShape: Qt.PointingHandCursor }
-          TapHandler { onTapped: { details.send({kind: "drill", id: host.modelData.id}); panel.contentY = 0 } }
-          Plain { text: host.modelData.name; elide: Text.ElideMiddle; Layout.fillWidth: true; color: hostHover.hovered ? panel.accent : panel.ink }
+          Plain { text: host.modelData.name; elide: Text.ElideMiddle; Layout.fillWidth: true; color: host.highlighted ? panel.accent : panel.ink }
           Plain { text: host.modelData.last ? panel.clockAt(host.modelData.last) : Snitch.amount(host.modelData.total, false) }
-          Plain { text: "›"; color: panel.accent }
+          Plain {
+            text: strings.t("reviewBlock")
+            color: panel.accent
+            font.pixelSize: Style.font.bodySmall
+            font.underline: host.highlighted
+          }
+          Plain { text: Commons.I18n.rightToLeft ? "‹" : "›"; color: panel.accent }
         }
       }
       Repeater {
         model: activity.selection ? [] : activity.apps
-        RowLayout {
+        ConnectionRow {
           id: app
           required property var modelData
           width: activity.width
           spacing: panel.gap
-          HoverHandler { id: appHover; cursorShape: Qt.PointingHandCursor }
-          TapHandler { onTapped: activity.selectApp(app.modelData) }
+          Accessible.name: modelData.name
+          onActivated: activity.selectApp(modelData)
           Plain {
             Layout.fillWidth: true
             text: app.modelData.name
-            color: appHover.hovered ? panel.accent : panel.ink
-            font.underline: appHover.hovered
+            color: app.highlighted ? panel.accent : panel.ink
+            font.underline: app.highlighted
             elide: Text.ElideMiddle
           }
           Rectangle {
@@ -497,6 +598,7 @@ Flickable {
             Layout.preferredWidth: Style.space(68)
             horizontalAlignment: Text.AlignRight
           }
+          Plain { visible: activity.recent; text: Commons.I18n.rightToLeft ? "‹" : "›"; color: panel.accent }
         }
       }
 
@@ -600,6 +702,80 @@ Flickable {
       visible: panel.browsing && panel.tab === 3
       width: parent.width
       spacing: panel.gap
+      Heading { text: strings.t("checkTitle") }
+      Option {
+        title: strings.t("checkDestinations")
+        checked: Snitch.prefs.checkDestinations
+        onToggled: Snitch.prefs.checkDestinations = !checked
+      }
+      Note { text: strings.t("checkHelp") }
+      Column {
+        width: parent.width
+        visible: Snitch.prefs.checkDestinations
+        spacing: panel.gap
+        onVisibleChanged: {
+          if (visible && !feeds.busy) feeds.run({action: "status"})
+          if (!Snitch.prefs.checkDestinations) feeds.request = null
+        }
+        ProfileTask { id: feeds }
+        Note { text: strings.t("listHelp") }
+        Action {
+          width: parent.width
+          enabled: !feeds.busy
+          bordered: true
+          focusable: true
+          text: Display.safe(strings.t(feeds.busy && feeds.request?.action === "refresh" ? "downloading" : "updateLists"))
+          onClicked: feeds.run({action: "refresh"})
+        }
+        Note {
+          visible: !feeds.busy
+          text: feeds.result.error ? strings.t("downloadError")
+            : feeds.result.state === "ready" ? strings.t("updated").arg(Qt.locale(Commons.I18n.formatLocale)
+              .toString(new Date(feeds.result.stamp * 1000), Locale.ShortFormat))
+            : strings.t(feeds.result.state === "expired" ? "expiredLists" : "notDownloaded")
+        }
+        Option {
+          title: strings.t("useOllama")
+          checked: Snitch.prefs.useOllama
+          onToggled: Snitch.prefs.useOllama = !checked
+        }
+        Column {
+          width: parent.width
+          visible: Snitch.prefs.useOllama
+          spacing: panel.gap
+          onVisibleChanged: if (!visible) modelTest.request = null
+          ProfileTask { id: modelTest }
+          Note { text: strings.t("modelHelp") }
+          RowLayout {
+            width: parent.width
+            TextField {
+              id: modelInput
+              Layout.fillWidth: true
+              Layout.minimumWidth: 0
+              foreground: panel.ink
+              maximumLength: 95
+              placeholderText: strings.t("modelPlaceholder")
+              text: Snitch.prefs.modelName
+              onTextEdited: {
+                modelTest.request = null
+                Snitch.prefs.modelName = text.trim()
+              }
+            }
+            Action {
+              text: Display.safe(strings.t(modelTest.busy ? "checking" : "testModel"))
+              enabled: !!modelInput.text.trim() && !modelTest.busy
+              bordered: true
+              focusable: true
+              onClicked: modelTest.run({action: "test", model: modelInput.text.trim()})
+            }
+          }
+          Note {
+            visible: !!modelTest.request && !modelTest.busy
+            text: strings.t(modelTest.result.connected ? "modelConnected" : "modelFailure")
+          }
+        }
+      }
+      PanelSeparator {}
       Heading { text: strings.t("bar") }
       RowLayout {
         width: parent.width

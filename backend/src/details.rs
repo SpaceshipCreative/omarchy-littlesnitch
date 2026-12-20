@@ -34,6 +34,9 @@ fn id(v: &Value) -> Option<i64> {
 fn items(v: &Value) -> impl Iterator<Item = &Value> {
     v.as_array().into_iter().flatten().take(ROW_LIMIT)
 }
+fn peer_ip(s: &str) -> Option<String> {
+    s.parse::<std::net::IpAddr>().ok().map(|ip| ip.to_string())
+}
 
 // Ignore large unrelated payloads, in particular the UI's localization
 // catalog. Only materialize operations for this view.
@@ -60,6 +63,9 @@ struct Row {
     id: i64,
     depth: u64,
     name: String,
+    // Only intact destination labels are eligible for a local list hint.
+    // Rules and model assessments still require the selected inspector.
+    indicator: Option<String>,
     expanded: bool,
     leaf: bool,
     more: bool,
@@ -73,7 +79,8 @@ impl Row {
         let mut row = Self {
             id: id(&v["id"])?,
             depth: v["indentationLevel"].as_u64().filter(|&d| d <= 8)?,
-            name: label(&v["title"], 96),
+            name: String::new(),
+            indicator: None,
             expanded: v["isExpanded"] == true,
             leaf: v["isLeaf"] == true,
             more: v["isMoreItems"] == true,
@@ -82,8 +89,16 @@ impl Row {
             blocked: 0,
             allowed: 0,
         };
+        row.title(&v["title"]);
         row.update(&v["statistics"]);
         Some(row)
+    }
+    fn title(&mut self, title: &Value) {
+        self.name = label(title, 96);
+        self.indicator = title
+            .as_str()
+            .filter(|s| self.depth > 0 && *s == self.name)
+            .and_then(|s| quick::dns(s).or_else(|| peer_ip(s)));
     }
     fn update(&mut self, v: &Value) {
         self.rx = number(&v["bytesReceived"]);
@@ -120,7 +135,7 @@ impl Focus {
         let valid_app = name.is_some() && (op["viaExecutable"].is_null() || via.is_some());
         let remote = &op["remoteName"];
         let dns = remote["value"].as_str().and_then(quick::dns);
-        let ip = op["ipAddress"].as_str().and_then(quick::address);
+        let ip = op["ipAddress"].as_str().and_then(peer_ip);
         let prefer_ip = ip.is_some()
             && id(&op["row"])
                 .and_then(|k| self.position(k))
@@ -169,6 +184,11 @@ impl Focus {
             .filter_map(Row::read)
             .filter(|r| keys.insert(r.id))
             .collect();
+        // A replacement can reuse a row id. Never carry the old peer into
+        // its warning or Quick Block form.
+        if self.trail.last().is_some_and(|key| keys.contains(key)) {
+            self.inspector = None;
+        }
         self.rows.retain(|r| !keys.contains(&r.id));
         let pos = self.after(&op["afterId"]);
         self.rows.splice(pos..pos, batch);
@@ -185,7 +205,11 @@ impl Focus {
             return;
         }
         let moved: Vec<_> = self.rows.drain(a..=b).collect();
-        if op["update"] != "removeConnectionRows" {
+        if op["update"] == "removeConnectionRows" {
+            if moved.iter().any(|r| Some(&r.id) == self.trail.last()) {
+                self.inspector = None;
+            }
+        } else {
             let pos = self.after(&op["targetId"]);
             self.rows.splice(pos..pos, moved);
         }
@@ -201,7 +225,10 @@ impl Focus {
             if let Some(&index) = id(&v["id"]).and_then(|key| positions.get(&key)) {
                 let row = &mut self.rows[index];
                 if v["title"].is_string() {
-                    row.name = label(&v["title"], 96)
+                    if self.trail.last() == Some(&row.id) && row.name != label(&v["title"], 96) {
+                        self.inspector = None;
+                    }
+                    row.title(&v["title"]);
                 }
                 if let Some(b) = v["isExpanded"].as_bool() {
                     row.expanded = b
@@ -254,7 +281,10 @@ impl Focus {
             match op["update"].as_str().unwrap_or("") {
                 "setTrafficData" => self.history(&op["data"], now),
                 "setInspector" => self.inspect(&op),
-                "clearConnectionRows" => self.rows.clear(),
+                "clearConnectionRows" => {
+                    self.rows.clear();
+                    self.inspector = None;
+                }
                 "insertConnectionRows" => self.insert(&op),
                 "updateConnectionRows" => self.update(&op),
                 // Little Snitch 1.1 spells this "moveConnetionRows" on the wire.
@@ -382,16 +412,26 @@ impl Focus {
             rows.into_iter()
                 .take(limit)
                 .map(|r| {
-                    json!({"id":r.id,"name":r.name,"rx":r.rx,
+                    json!({"id":r.id,"name":r.name,"indicator":r.indicator,"rx":r.rx,
                 "tx":r.tx,"total":r.total(),"at":blocked(r),"last":latest(r)})
                 })
                 .collect::<Vec<_>>()
         };
+        let inspector = selected.and_then(|r| {
+            let mut value = self
+                .inspector
+                .as_ref()
+                .filter(|v| id(&v["row"]) == Some(r.id))?
+                .clone();
+            value["blocked"] = json!(blocked(r) > 0);
+            value["allowed"] = json!((start..=end).contains(&r.allowed));
+            Some(value)
+        });
         Some(
             json!({"start":start,"end":end,"apps":list(apps,5,&Row::total),"denied":list(denied,8,&blocked),
             "recent":list(recent,48,&latest),"hosts":list(hosts,32,&latest),"selected":self.trail.first(),
             "depth":self.trail.len(),"current":selected.map(|r| &r.name),"row":selected.map(|r|r.id),
-            "inspector":self.inspector.as_ref().filter(|v| id(&v["row"]) == selected.map(|r|r.id)),
+            "inspector":inspector,
             "blocked":self.blocks}),
         )
     }

@@ -27,6 +27,9 @@ Singleton {
     property bool rates: false
     property bool live: true
     property bool flash: true
+    property bool checkDestinations: false
+    property bool useOllama: false
+    property string modelName: "qwen3:1.7b"
   }
 
   LocalFeed {

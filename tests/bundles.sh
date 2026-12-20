@@ -29,7 +29,7 @@ for arch in aarch64 x86_64; do
   plugin="$tmp/$arch/$id"
   [[ -x $plugin/snitch-bridge && ! -e $plugin/bin ]]
   cmp "bin/$arch/snitch-bridge" "$plugin/snitch-bridge"
-  for path in *.qml *.js qmldir manifest.json i18n/*.json README.md THIRD-PARTY.txt; do
+  for path in *.qml *.js profile_connection.py qmldir manifest.json i18n/*.json README.md THIRD-PARTY.txt; do
     cmp "$path" "$plugin/$path"
   done
   omarchy plugin validate "$plugin"

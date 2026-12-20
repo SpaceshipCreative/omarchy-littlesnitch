@@ -4,3 +4,5 @@ ControlCenter 1.0 ControlCenter.qml
 Plain 1.0 Plain.qml
 LocalFeed 1.0 LocalFeed.qml
 QuickBlock 1.0 QuickBlock.qml
+ProfileTask 1.0 ProfileTask.qml
+ConnectionReview 1.0 ConnectionReview.qml

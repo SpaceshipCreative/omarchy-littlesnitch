@@ -1,6 +1,6 @@
 # Little Snitch for Omarchy
 
-An independent Omarchy bar widget for Little Snitch for Linux. See live traffic, inspect blocked connections and manage filtering from the bar. All displays share one native Rust process.
+An independent Omarchy bar widget for Little Snitch for Linux. See live traffic, block connections and review optional local warnings from the bar. All displays share one native Rust bridge.
 
 ## Install
 
@@ -16,7 +16,7 @@ To update a Git installation, run `omarchy plugin update spacedragon.littlesnitc
 
 ### Download a single architecture
 
-Download the [x86-64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.3/spacedragon.littlesnitch-1.3.3-linux-x86_64.tar.gz) or the [AArch64 archive](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.3/spacedragon.littlesnitch-1.3.3-linux-aarch64.tar.gz) and [SHA256SUMS](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases/download/v1.3.3/SHA256SUMS). Each archive contains the full widget and one native executable. No compilation is needed.
+Choose the x86-64 or AArch64 archive and its matching `SHA256SUMS` from [published releases](https://github.com/SpaceshipCreative/omarchy-littlesnitch/releases). Each archive contains the full widget and one native executable. Connection warnings require version 1.4.0 or later. For a local build, use the files in `dist/` after running `./package.sh`.
 
 For a fresh installation, run the following from the download directory. It checks the archive for the current CPU and stops if the plugin directory already exists. Archive installations require manual updates.
 
@@ -24,7 +24,7 @@ For a fresh installation, run the following from the download directory. It chec
 (
   set -eu
   id=spacedragon.littlesnitch
-  archive="$id-1.3.3-linux-$(uname -m).tar.gz"
+  archive="$id-1.4.0-linux-$(uname -m).tar.gz"
   grep -F "  $archive" SHA256SUMS | sha256sum --check -
   plugins="$HOME/.config/omarchy/plugins"
   mkdir -p "$plugins"
@@ -40,14 +40,27 @@ The AArch64 widget was tested on a Qualcomm Snapdragon with Little Snitch 1.1.1 
 
 ## Quick Block
 
-1. Click the bar widget and select **Activity → Connections**. Choose an app. The list shows activity from the last five minutes, including connections that may have closed. Times show the last event Little Snitch reported.
-2. Choose **Block this app** for every destination, or select a destination and choose **Block connection**. You can drill down from a domain to individual hosts and IPs when Little Snitch provides those details.
+1. Click the bar widget and select **Activity → View & block connections**. Choose an app. The list shows activity from the last five minutes, including connections that may have closed. Times show the last event Little Snitch reported.
+2. Choose **Block this app** for every destination, or use **Review & block** beside a destination and choose **Block connection**. You can drill down from a domain to individual hosts and IPs when Little Snitch provides those details.
 3. Review the app, destination and direction. Choose **Outgoing**, **Incoming** or **Both** if the selection combines directions. **Use name** and **Use IP** switch between the two when both are available. **Include subdomains** matches the domain and its subdomains. Switch it off for one exact host.
 4. Choose **Review rule**, then **Block**. The widget waits for Little Snitch to report the new rule. A saved rule stays in effect until disabled or removed. Filtering must be on, and other rules can affect which rule wins.
+
+**Back to Activity** stays at the top as you scroll. Use **Back** to go up one level or **All apps** to return to the list from an app.
 
 You can also start from **Quick Block** in Activity or Rules. Enter an IPv4 or IPv6 address, a CIDR network such as `192.0.2.0/24`, or a full DNS name such as `example.org`. Use ASCII or Punycode for names. Pick **All apps** or specify an absolute executable path for **One app**. To match every destination, choose **Entire app** and supply the executable.
 
 Quick Block creates regular-priority deny rules for all ports and protocols. It leaves personal and subscribed blocklists unchanged. The Rules tab can disable a rule or permanently remove a Quick Block rule after confirmation. Leave the `Omarchy Quick Block` note in place for the widget to recognize its rules. Open Little Snitch for other edits, port-specific rules, or the full list when the popup reaches its limit.
+
+## Connection warnings
+
+Warnings are off by default. They run while you browse destinations in the popup and require Python 3 at `/usr/bin/python3` with its standard library. They never create rules, probe destinations, or run in the background with the popup closed.
+
+1. Under **Settings**, enable **Check destinations locally**. Choose **Download or refresh lists** to fetch the [HaGeZi Threat Intelligence Feeds](https://github.com/hagezi/dns-blocklists#threat-intelligence-feeds) Mini domain list and IPv4 list from jsDelivr over HTTPS. The CDN sees the download request and your public IP. The widget sends no lookup queries to the CDN. Refresh manually before the local copy expires after 48 hours.
+2. Open an app in Activity. A warning triangle marks visible destination names or IPs that match the lists. Open a row for the actual peer details from Little Snitch. The widget checks the hostname and its parent domains, the IPv4 address and whether the selection contains both allowed and blocked traffic. A shared IP or a parent domain can match unrelated sites. An unlisted destination can still be unsafe. Missing, expired and unsupported data are labeled separately.
+3. For optional AI assistance, start [Ollama in local-only mode](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features) with `OLLAMA_NO_CLOUD=1` on the server and install a small tool-capable GGUF model such as [qwen3:1.7b](https://ollama.com/library/qwen3:1.7b). Enable **Add a local Ollama review**, enter the installed model name and choose **Test model**. This checks model metadata. The widget never downloads a model.
+4. Open a destination. The widget displays the evidence first. The AI assessment is optional and can be wrong. Review the app, direction and exact destination before deciding whether to block. If Ollama is unavailable or returns an invalid response, the local checks and manual controls still work.
+
+The short-lived `profile_connection.py` helper receives input over a pipe. Only the two public lists are cached, in `$XDG_CACHE_HOME/spacedragon.littlesnitch/hagezi.txt` (normally under `~/.cache`). A failed refresh preserves the previous copy. The helper uses Ollama’s [tool-calling API](https://docs.ollama.com/capabilities/tool-calling) directly on `127.0.0.1:11434`. It accepts one argument-free `check_destination` call for the current selection. The model sees list outcomes, Punycode and public IP flags, direction and recent allow/block flags. App names, paths, domains, IPs and traffic contents stay out of the prompt. The tool has no general network, command or firewall interface. Changing the selection discards pending results.
 
 ## Using the widget
 
@@ -56,12 +69,12 @@ Quick Block creates regular-priority deny rules for all ports and protocols. It 
 - Click an active or recently blocked app to see up to 32 destinations per level, ordered by last activity. The badge counts blocked attempts, including repeated attempts. The summary shows the top five apps and up to eight recently blocked apps. Connections shows up to 48 recently active apps.
 - The header switch controls the network filter. Review and confirm the change. **Turning it off allows all connections until you turn it back on.** A warning replaces the shield while filtering is off.
 - Rules and Blocklists let you switch existing user rules and subscriptions on or off. Built-in rules are read-only. The popup lists up to 256 entries per tab.
-- Display selects the chart, a logarithmic rate meter or a shield, with optional numeric rates and a new-block indicator. A vertical bar shows the shield. Switch off live updates to disconnect whenever the popup is closed. This also stops status warnings while closed.
+- Settings selects the chart, a logarithmic rate meter or a shield, with optional numeric rates and a new-block indicator. A vertical bar shows the shield. Switch off live updates to disconnect whenever the popup is closed. This also stops status warnings while closed.
 - Preferences are stored in the Omarchy config directory in `spacedragon.littlesnitch.ini`. The included language catalog is English with Omarchy's live locale formatting.
 
 ## Local data and compatibility
 
-A single `snitch-bridge` process uses the Little Snitch web UI protocol at `ws://127.0.0.1:3031/stream` on the local machine. It connects directly and refuses redirects. The backend sleeps between socket events and scheduled updates. The bar refreshes once a second from a fixed-size history buffer. An open Activity, Rules or Blocklists tab uses an additional local connection in the same process. The five-minute app ranking refreshes every five seconds. The plugin does not send data to external servers, log or save traffic, store login credentials, or access private databases.
+A single `snitch-bridge` process uses the Little Snitch web UI protocol at `ws://127.0.0.1:3031/stream` on the local machine. It connects directly and refuses redirects. The backend sleeps between socket events and scheduled updates. The bar refreshes once a second from a fixed-size history buffer. An open Activity, Rules or Blocklists tab uses an additional local connection in the same process. The five-minute app ranking refreshes every five seconds. The widget does not log or save traffic, store login credentials, or access private databases. Its only external requests are the optional manual list downloads described above.
 
 The widget follows the daemon's network scope. Its temporary chart selections leave the browser's saved time range alone. When history is coarser than five seconds, the chart fills from live events. If the local interface requires login, use the browser. The bridge is tied to the Linux web UI protocol and may need adjustment after a Little Snitch upgrade. There are no Mac profile, alert mode, temporary rule or timed filter pause controls.
 
@@ -86,6 +99,8 @@ rustup target add x86_64-unknown-linux-musl
 cargo test --manifest-path backend/Cargo.toml --locked
 cargo clippy --manifest-path backend/Cargo.toml --locked --all-targets -- -D warnings
 node tests/tooltip.cjs
+python3 -B tests/test_profile.py
+./tests/connections.sh
 ./tests/feed.sh
 ./tests/bundles.sh
 ```
