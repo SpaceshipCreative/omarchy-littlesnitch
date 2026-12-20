@@ -38,7 +38,7 @@ while IFS= read -r line; do
       elif .kind == "preview" then
         {rules:[],lists:[],review:{item:(.item + {action:"deny",until:((now | floor) + .item.duration)})}}
       elif .kind == "create" and .item.duration == 900 and .item.until > now then
-        {rules:[(.item | del(.duration) | . + {id:7,quick:true,disabled:false,protocol:31,port:"Any"})],lists:[]}
+        {rules:[(.item | del(.duration) | . + {id:7,quick:true,disabled:false})],lists:[]}
       elif .kind == "app" and .id == 1 then
         {selected:1,depth:1,current:"Browser",inspector:{row:1,name:"/usr/bin/browser",validApp:true},
          hosts:[{id:2,name:"mail.example.org",indicator:"mail.example.org",last:998},
@@ -46,6 +46,7 @@ while IFS= read -r line; do
       elif .kind == "drill" then
         {selected:1,depth:2,current:"mail.example.org",
          inspector:{row:2,name:"/usr/bin/browser",validApp:true,dns:"mail.example.org",ip:"192.0.2.7",direction:1,
+           observedProtocol:2,observedPort:443,
            decision:{kind:"default",action:"allow",related:false}}}
       elif .kind == "unsubscribe" then empty
       elif .kind == "subscribe" or .kind == "app" then

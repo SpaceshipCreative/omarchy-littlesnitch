@@ -37,12 +37,16 @@ ShellRoot {
       if (n === 1) {
         const report = rule => policy.receive({status:"online", channel:23, rules:rule ? [rule] : []})
         const item = {name:"/bin/app",via:"",action:"deny",direction:1,scope:"hosts",
-                      remote:"example.org",until:2000}
+                      remote:"example.org",until:2000,port:"443",protocol:2}
         report(null)
         policy.change({kind:"create",item,before:[]})
         const saved = Object.assign({quick:true,disabled:false,id:1}, item)
         report(Object.assign({}, saved, {until:0}))
         root.check(!!policy.pending, "permanent cannot confirm timed rule")
+        report(Object.assign({}, saved, {port:"Any"}))
+        root.check(!!policy.pending, "wider port cannot confirm")
+        report(Object.assign({}, saved, {protocol:4}))
+        root.check(!!policy.pending, "wrong protocol cannot confirm")
         report(saved)
         root.check(!policy.pending, "exact lifetime confirmed")
         P.Snitch.bars = 1

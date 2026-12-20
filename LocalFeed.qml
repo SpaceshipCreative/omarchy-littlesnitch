@@ -75,7 +75,8 @@ Item {
     let confirmed
     if (kind === "create") {
       confirmed = update.rules.some(r => r.quick && !r.disabled && !pending.before.includes(r.id)
-        && ["name", "via", "direction", "action", "scope", "remote", "until"].every(key => item[key] === r[key]))
+        && ["name", "via", "direction", "action", "scope", "remote", "until", "port", "protocol"]
+          .every(key => item[key] === r[key]))
     } else if (kind === "remove") {
       confirmed = !update.truncated && !update.rules.some(r => r.id === item.id)
     } else {

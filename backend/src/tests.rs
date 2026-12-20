@@ -748,3 +748,72 @@ fn timed_denies_pin_the_deadline_and_never_fall_back_to_forever() {
         assert_eq!(quick::validate(&d), Err("invalidDuration"));
     }
 }
+
+#[test]
+fn protocol_and_port_survive_review_creation_readback_and_removal() {
+    for (mask, port, canonical) in [
+        (31, "Any", "Any"),
+        (1, "Any", "Any"),
+        (2, "443", "443"),
+        (4, "53", "53"),
+        (8, "1 - 65535", "1-65535"),
+        (16, "Any", "Any"),
+    ] {
+        let mut p = rules();
+        let mut d = draft();
+        d["protocol"] = json!(mask);
+        d["port"] = json!(port);
+        let v = preview(&mut p, &d)["item"].clone();
+        assert_eq!(v["port"], canonical);
+        let mut other = v.clone();
+        other["protocol"] = json!(0);
+        assert!(p.action(&json!({"kind":"create","item":other})).is_none());
+        let v = preview(&mut p, &d)["item"].clone();
+        let mut raw = p.action(&json!({"kind":"create","item":v})).unwrap()["rule"].clone();
+        assert_eq!(raw["protocol"], mask);
+        assert_eq!(raw["port"], canonical);
+        raw["id"] = json!(76);
+        raw["port"] = json!(if port == "Any" { "0 - 65535" } else { port });
+        p.receive(&json!([{"update":"setRules","rules":[raw]}]).to_string());
+        let row = p.snapshot().unwrap()["rules"][0].clone();
+        assert_eq!(row["quick"], true);
+        assert_eq!(preview(&mut p, &d)["error"], "duplicate");
+        d["port"] = json!("1234");
+        d["protocol"] = json!(4);
+        assert!(preview(&mut p, &d)["item"].is_object());
+        raw["port"] = json!("1234");
+        p.receive(&json!([{"update":"setRules","rules":[raw]}]).to_string());
+        assert!(p.action(&json!({"kind":"remove","item":row})).is_none());
+    }
+    for (mask, port) in [
+        (2, "0"),
+        (2, "0-65535"),
+        (2, "65536"),
+        (4, "10-1"),
+        (4, "1-1"),
+        (4, "x"),
+        (2, "+3"),
+        (2, "03"),
+        (1, "9"),
+        (16, "80"),
+        (31, "80"),
+        (6, "Any"),
+        (0, "Any"),
+        (32, "Any"),
+        (2, "80,443"),
+    ] {
+        let mut d = draft();
+        d["protocol"] = json!(mask);
+        d["port"] = json!(port);
+        assert!(quick::validate(&d).is_err(), "{mask} {port}");
+    }
+    let mut f = details();
+    f.action(&json!({"kind":"app","id":1}), 1000);
+    f.receive(
+        r#"[{"update":"setInspector","row":1,"protocol":6,"port":443}]"#,
+        1000,
+    );
+    let selected = &f.snapshot().unwrap()["inspector"];
+    assert_eq!(selected["observedProtocol"], 2);
+    assert_eq!(selected["observedPort"], 443);
+}

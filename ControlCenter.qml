@@ -57,7 +57,7 @@ Item {
     const host = r.scope === "any" ? strings.t("anyServer") : r.scope === "localNet" ? strings.t("localNet")
       : r.scope === "domains" ? strings.t("domain").arg(r.remote) : r.remote || strings.t("unknown")
     const protocols = ["ICMP", "TCP", "UDP", "SCTP", "Other"].filter((_, i) => r.protocol & (1 << i))
-    const port = /^0 *- *65535$/.test(r.port) ? "" : r.port
+    const port = r.port === "Any" ? "" : r.port
     return [r.direction === 1 ? "↑" : r.direction === 2 ? "↓" : "↕", host,
       r.protocol === 31 ? "" : protocols.join("/"), port].filter(Boolean).join(" ")
   }
@@ -94,7 +94,11 @@ Item {
     const destination = rule.scope === "any" ? strings.t("anyServer")
       : strings.t(rule.scope === "domains" ? "domainTree" : rule.scope === "hosts" ? "hostOnly" : "ipOnly").arg(rule.remote)
     return [processName(rule), destination, strings.t(["", "outgoing", "incoming", "both"][rule.direction]),
-      strings.t("allTraffic"), lifetime(rule)].join("\n")
+      rule.protocol === 31 ? strings.t("allTraffic")
+        : [1,16].includes(rule.protocol) ? strings.t("protocol" + rule.protocol)
+        : strings.t("protocolScope").arg(strings.t("protocol" + rule.protocol))
+          .arg(rule.port === "Any" ? strings.t("allPorts") : rule.port),
+      lifetime(rule)].join("\n")
   }
 
   function lifetime(rule) {

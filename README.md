@@ -49,7 +49,7 @@ The AArch64 widget was tested on a Qualcomm Snapdragon with Little Snitch 1.1.1 
 
 You can also start from **Quick Block** in Activity or Rules. Enter an IPv4 or IPv6 address, a CIDR network such as `192.0.2.0/24`, or a full DNS name such as `example.org`. Use ASCII or Punycode for names. Pick **All apps** or specify an absolute executable path for **One app**. To match every destination, choose **Entire app** and supply the executable.
 
-Quick Block creates regular-priority deny rules for all ports and protocols. It leaves personal and subscribed blocklists unchanged. The Rules tab can disable a rule or permanently remove a Quick Block rule after confirmation. Leave the `Omarchy Quick Block` note in place for the widget to recognize its rules. Open Little Snitch for other edits, port-specific rules, or the full list when the popup reaches its limit.
+Quick Block creates regular-priority deny rules. The default covers all ports and protocols. Choose TCP, UDP or SCTP to enter a port from 1 to 65535 or an ascending range such as `8000-8099`. Leave it blank for all ports. ICMP and Other have no port input. **Use observed** copies a specific protocol and port from the selected connection when available. It leaves personal and subscribed blocklists unchanged. The Rules tab can disable a rule or permanently remove a Quick Block rule after confirmation. Leave the `Omarchy Quick Block` note in place for the widget to recognize its rules. Open Little Snitch for other edits or the full list when the popup reaches its limit.
 
 ## Connection warnings
 

@@ -20,6 +20,8 @@ Column {
   property bool subdomains: !!source?.domain
   property int direction: source?.direction || (source?.row ? 0 : 1)
   property int duration: 0
+  property int protocol: 31
+  readonly property bool hasPorts: [2,4,8].includes(protocol)
   readonly property string address: target.text.trim()
   readonly property bool ip: /^[a-fA-F0-9:.]+(\/[0-9]+)?$/.test(address)
     && (address.includes(":") || /^[0-9./]+$/.test(address))
@@ -27,7 +29,8 @@ Column {
   readonly property bool ready: !busy && direction > 0 && (wholeApp || !!address)
     && (!specific || !!executable.text.trim())
   function draft() {
-    return {direction, duration, name: specific ? executable.text.trim() : "",
+    return {direction, duration, protocol, port: hasPorts && ports.text.trim() ? ports.text.trim() : "Any",
+      name: specific ? executable.text.trim() : "",
       via: specific && fromApp ? source.via || "" : "",
       remote: wholeApp ? "" : address,
       scope: wholeApp ? "any" : ip ? "ipAddresses" : subdomains ? "domains" : "hosts"}
@@ -162,6 +165,35 @@ Column {
     }
   }
   Hint { visible: !editor.direction; text: strings.t("chooseDirection") }
+  Label { text: strings.t("protocol") }
+  RowLayout {
+    width: parent.width
+    Repeater {
+      model: [31, 2, 4, 8, 1, 16]
+      Choice {
+        required property int modelData
+        text: Display.safe(strings.t("protocol" + modelData))
+        selected: editor.protocol === modelData
+        onClicked: editor.protocol = modelData
+      }
+    }
+  }
+  Input {
+    id: ports
+    objectName: "ports"
+    visible: editor.hasPorts
+    placeholder: strings.t("portHint")
+  }
+  Choice {
+    width: parent.width
+    visible: !editor.wholeApp && !!editor.source?.observedPort && [2,4,8].includes(editor.source?.observedProtocol)
+    text: visible ? Display.safe(strings.t("useObserved").arg(strings.t("protocol" + editor.source.observedProtocol))
+      .arg(editor.source.observedPort)) : ""
+    onClicked: {
+      editor.protocol = editor.source.observedProtocol
+      ports.text = String(editor.source.observedPort)
+    }
+  }
   Label { text: strings.t("duration") }
   RowLayout {
     width: parent.width

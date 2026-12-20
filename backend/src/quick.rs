@@ -67,7 +67,42 @@ pub fn dns(s: &str) -> Option<String> {
     valid.then(|| s.to_ascii_lowercase())
 }
 
+fn port_number(s: &str) -> Option<u16> {
+    let n = s.parse::<u16>().ok()?;
+    (n > 0 && n.to_string() == s).then_some(n)
+}
+
+pub fn port(s: &str) -> Option<String> {
+    if matches!(s, "Any" | "0-65535" | "0 - 65535") {
+        return Some("Any".into());
+    }
+    if let Some((a, b)) = s.split_once('-') {
+        let low = port_number(a.trim_end_matches(' '))?;
+        let high = port_number(b.trim_start_matches(' '))?;
+        return (low < high).then(|| format!("{low}-{high}"));
+    }
+    port_number(s).map(|n| n.to_string())
+}
+
 pub fn validate(input: &Value) -> Result<Value, &'static str> {
+    let protocol = match input.get("protocol") {
+        None => 31,
+        Some(v) => v
+            .as_u64()
+            .filter(|p| matches!(p, 1 | 2 | 4 | 8 | 16 | 31))
+            .ok_or("invalidProtocol")?,
+    };
+    let port = match input.get("port") {
+        None => "Any".to_string(),
+        Some(v) => v
+            .as_str()
+            .filter(|s| *s == "Any" || !s.starts_with('0'))
+            .and_then(port)
+            .ok_or("invalidPort")?,
+    };
+    if port != "Any" && !matches!(protocol, 2 | 4 | 8) {
+        return Err("portProtocol");
+    }
     let duration = match input.get("duration") {
         None => 0,
         Some(v) => v
@@ -94,7 +129,7 @@ pub fn validate(input: &Value) -> Result<Value, &'static str> {
     };
     Ok(
         json!({"name":name,"via":via,"direction":direction,"scope":scope,
-        "remote":remote,"action":"deny","duration":duration}),
+        "remote":remote,"action":"deny","duration":duration,"protocol":protocol,"port":port}),
     )
 }
 
@@ -111,18 +146,25 @@ pub fn add(item: &Value, now: u64) -> Value {
     }
     json!({"action":"addRule","rule":{
         "id":0,"primaryExecutable":executable("name"),"viaExecutable":executable("via"),
-        "direction":item["direction"],"remotePattern":remote,"protocol":31,"port":"Any",
+        "direction":item["direction"],"remotePattern":remote,"protocol":item["protocol"],"port":item["port"],
         "priority":1,"isDisabled":false,"action":"deny","lifetime":lifetime,
         "creationDate":now,"modificationDate":now,"notes":NOTE
     }})
 }
 
 pub fn matches(rule: &Value, item: &Value) -> bool {
-    ["name", "via", "scope", "remote", "direction", "action"]
-        .iter()
-        .all(|key| rule[key] == item[key])
-        && rule["protocol"] == 31
-        && matches!(rule["port"].as_str(), Some("Any" | "0-65535" | "0 - 65535"))
+    [
+        "name",
+        "via",
+        "scope",
+        "remote",
+        "direction",
+        "action",
+        "port",
+        "protocol",
+    ]
+    .iter()
+    .all(|key| rule[key] == item[key])
 }
 
 // Only offer deletion for unmodified Quick Block rules with a complete,
@@ -137,6 +179,11 @@ pub fn owned(raw: &Value, row: &Value) -> bool {
     raw["notes"] == NOTE
         && raw["action"] == "deny"
         && raw["priority"] == 1
+        && raw["protocol"] == row["protocol"]
+        && raw["port"]
+            .as_str()
+            .and_then(port)
+            .is_some_and(|p| row["port"] == p)
         && expiry(&raw["lifetime"]).is_some_and(|until| row["until"] == until)
         && raw["id"].as_i64().is_some_and(|i| i > 0)
         && complete("primaryExecutable", &row["name"])

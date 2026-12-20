@@ -115,10 +115,14 @@ impl Row {
 
 fn rule_fields(r: &Value, key: i64, disabled: bool) -> Value {
     let p = &r["remotePattern"];
+    let port = r["port"]
+        .as_str()
+        .and_then(quick::port)
+        .unwrap_or_else(|| label(&r["port"], 48));
     json!({"id":key,"disabled":disabled,"action":r["action"],
             "name":label(&r["primaryExecutable"],240),"via":label(&r["viaExecutable"],240),
             "remote":label(&p["value"],253),"scope":label(&p["type"],24),
-            "port":label(&r["port"],48),"direction":number(&r["direction"]),"protocol":number(&r["protocol"])})
+            "port":port,"direction":number(&r["direction"]),"protocol":number(&r["protocol"])})
 }
 
 // The inspector orders covering matches from lowest to highest precedence.
@@ -187,6 +191,15 @@ impl Focus {
         let remote = &op["remoteName"];
         let dns = remote["value"].as_str().and_then(quick::dns);
         let ip = op["ipAddress"].as_str().and_then(peer_ip);
+        // Inspectors use IP protocol numbers. Rules use a different bit mask.
+        let protocol = match op["protocol"].as_u64() {
+            Some(6) => Some(2),
+            Some(17) => Some(4),
+            Some(132) => Some(8),
+            Some(1 | 58) => Some(1),
+            _ => None,
+        };
+        let port = op["port"].as_u64().filter(|p| (1..=65535).contains(p));
         let prefer_ip = ip.is_some()
             && id(&op["row"])
                 .and_then(|k| self.position(k))
@@ -195,6 +208,7 @@ impl Focus {
         self.inspector = Some(
             json!({"row":op["row"],"name":name,"via":via,"validApp":valid_app,
             "decision":decision(op),"dns":dns,"domain":remote["type"]=="domain","ip":ip,"preferIp":prefer_ip,
+            "observedProtocol":protocol,"observedPort":port,
             "direction":op["isInbound"].as_bool().map(|b| if b {2} else {1})}),
         );
     }
