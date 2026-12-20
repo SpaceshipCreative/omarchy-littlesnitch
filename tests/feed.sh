@@ -16,6 +16,6 @@ echo '{"channel":0,"status":"online","ready":true,"disabled":false,"rx":0,"tx":0
 while IFS= read -r _; do :; done
 STUB
 chmod +x "$tmp/config/plugin/snitch-bridge"
-env -u WAYLAND_DISPLAY XDG_CONFIG_HOME="$tmp/settings" QT_QPA_PLATFORM=offscreen \
+env -u WAYLAND_DISPLAY XDG_CONFIG_HOME="$tmp/settings" XDG_RUNTIME_DIR="$tmp" XDG_CACHE_HOME="$tmp/cache" QT_QPA_PLATFORM=offscreen \
   timeout 20 quickshell -p "$tmp/config" --no-color 2>&1 | tee "$tmp/test.log"
 grep -q 'PASS feed' "$tmp/test.log"

@@ -67,6 +67,8 @@ ShellRoot {
         root.capture("activity")
       } else if (n === 3) {
         root.click("Settings")
+        root.click("1 day")
+        root.check(P.Snitch.history.recording && P.Snitch.history.persistent, "history opt-in")
         P.Snitch.prefs.checkDestinations = true
         P.Snitch.prefs.useOllama = true
       } else if (n === 4) {
@@ -103,11 +105,11 @@ ShellRoot {
         root.check(panel.explain({kind:"rule",action:"deny",rule,related:true}).includes("rule #4"), "rule explanation")
         root.check(panel.explain({kind:"blocklist",action:"deny",value:"example.org",names:["Test"]}).includes("Test"), "blocklist explanation")
         root.check(root.named("Review this connection"), "inspector warning")
-        root.capture("warning")
         P.Snitch.prefs.modelName = "fast"
       } else if (n === 13) {
         const note = root.named("AI suggests review · <b>Test</b> fast")
         root.check(note && note.textFormat === Text.PlainText, "model reply as plain text")
+        root.capture("warning")
       } else if (n === 14) {
         root.check(!root.named("AI suggests review · <b>Test</b> slow"), "stale model reply")
         root.click("Block connection…")
@@ -141,7 +143,22 @@ ShellRoot {
         root.click("Activity")
       } else if (n === 19) {
         root.check(!panel.connections && !root.named("Review this connection"), "cleared selection and warning")
-        console.log("PASS connections, pinned Back, list checks, review and cancellation")
+        const saved = P.Snitch.history.entries
+        root.check(saved.length === 2 && saved[0]?.kind === "create" && saved[1]?.kind === "review",
+                   "confirmed change and one warning per selection")
+        root.check(!saved.some(e => e.detail || e.kind === "remove"), "redaction and no cancelled removal")
+        root.click("Security history")
+      } else if (n === 20) {
+        root.check(root.named("Deny rule saved") && root.named("Connection flagged during review"), "history view")
+        root.capture("history")
+      } else if (n === 21) {
+        root.click("Clear")
+        root.check(P.Snitch.history.entries.length, "clear needs confirmation")
+        root.click("Clear all?")
+      } else if (n === 22) {
+        root.check(root.named("No events recorded.") && !P.Snitch.prefs.historyLog, "cleared records")
+        root.click("Activity")
+        console.log("PASS connections, pinned Back, list checks, review, cancellation and history")
         Qt.quit()
       }
     }

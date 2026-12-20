@@ -53,16 +53,21 @@ ShellRoot {
         P.Snitch.popups = 1
       } else if (n === 4) {
         root.check(feed.dataFrame.status === "online", "online")
+        P.Snitch.prefs.historyMode = "session"
         feed.change({kind: "filter", disabled: true})
         root.check(!!feed.pending, "pending change")
       } else if (n === 28) {
         // Past the five-second confirmation deadline.
         root.check(!feed.pending && feed.failed, "unconfirmed change")
+        root.check(!P.Snitch.history.entries.length, "no history for failed change")
         P.Snitch.popups = 0
         root.check(feed.wanted, "live feed stays open")
         root.check(!feed.failed, "failure cleared when the popup closes")
       } else if (n === 32) {
         root.check(feed.dataFrame.status === "online", "reconnected")
+        feed.change({kind: "filter", disabled: true})
+        feed.receive({channel:feed.channel, status:"online", disabled:true})
+        root.check(P.Snitch.history.entries[0]?.kind === "filterOff", "confirmed filter change")
         console.log("PASS feed, unconfirmed change and popup close")
         Qt.quit()
       }

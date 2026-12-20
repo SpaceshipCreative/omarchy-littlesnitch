@@ -13,6 +13,7 @@ Singleton {
   readonly property alias prefs: settings
   readonly property alias feed: activity
   readonly property alias monitor: monitor
+  readonly property alias history: history
   property var subscribers: ({})
   property int nextChannel: 1
   property bool stopping: false
@@ -32,14 +33,18 @@ Singleton {
     property bool checkDestinations: false
     property bool background: false
     property bool behavior: false
+    property string historyMode: "off"
+    property string historyLog: ""
     property bool useOllama: false
     property string modelName: "qwen3:1.7b"
   }
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+  SecurityHistory { id: history; prefs: settings }
   Background {
     id: monitor
     store: store
+    onObserved: events => history.record(events)
     onNotify: Quickshell.execDetached(["omarchy-notification-send", "--transient", "-u", "normal",
       "Little Snitch", Display.safe(strings.t("alertNotification"))])
   }
@@ -49,6 +54,7 @@ Singleton {
     transport: store
     wanted: store.bars > 0 && (settings.live || store.popups > 0)
     mode: "activity"
+    onApplied: (kind, item, disabled) => history.confirmed(kind, item, disabled)
   }
 
   function send(channel, request) {

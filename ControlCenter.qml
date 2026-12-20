@@ -148,7 +148,8 @@ Item {
       if (result.error) panel.problem = result.error
       else if (result.item) panel.confirmation = {kind: "create", title: "confirmBlock", item: result.item}
     }
-    onApplied: kind => {
+    onApplied: (kind, item, disabled) => {
+      Snitch.history.confirmed(kind, item, disabled)
       if (kind === "create" || kind === "remove") {
         panel.tab = 1
         panel.blockSource = null
@@ -390,7 +391,7 @@ Item {
     }
 
     Column {
-      visible: !panel.confirmation && panel.tab !== 3 && panel.viewStatus !== "online"
+      visible: !panel.confirmation && panel.tab < 3 && panel.viewStatus !== "online"
       width: parent.width
       spacing: panel.gap
       Note {
@@ -666,6 +667,13 @@ Item {
         }
       }
 
+      Action {
+        visible: !activity.compact && Snitch.history.recording
+        width: parent.width
+        text: Display.safe(strings.t("history"))
+        bordered: true
+        onClicked: panel.tab = 4
+      }
       PanelSeparator { visible: !activity.compact }
       RowLayout {
         visible: !activity.compact
@@ -866,6 +874,36 @@ Item {
         }
       }
       PanelSeparator {}
+      Heading { text: strings.t("history") }
+      RowLayout {
+        width: parent.width
+        Repeater {
+          model: ["off", "session", "day", "week"]
+          Action {
+            required property string modelData
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            selected: Snitch.history.mode === modelData
+            text: Display.safe(strings.t("retention_" + modelData))
+            onClicked: Snitch.prefs.historyMode = modelData
+          }
+        }
+      }
+      Note { text: strings.t("historyHelp") }
+      Option {
+        visible: Snitch.history.recording
+        title: strings.t("historyDetails")
+        checked: Snitch.history.showNames
+        onToggled: Snitch.history.showNames = !checked
+      }
+      Action {
+        visible: Snitch.history.recording
+        width: parent.width
+        text: Display.safe(strings.t("historyOpen"))
+        bordered: true
+        onClicked: panel.tab = 4
+      }
+      PanelSeparator {}
       Heading { text: strings.t("bar") }
       RowLayout {
         width: parent.width
@@ -889,6 +927,44 @@ Item {
       Note { text: strings.t("shortcut") }
     }
 
+    Column {
+      id: historyView
+      visible: panel.browsing && panel.tab === 4
+      width: parent.width
+      spacing: panel.gap
+      property bool clearing: false
+      onVisibleChanged: clearing = false
+      RowLayout {
+        width: parent.width
+        Heading { Layout.fillWidth: true; text: strings.t("history") }
+        Action {
+          visible: !!Snitch.history.entries.length
+          foreground: panel.danger
+          text: Display.safe(strings.t(historyView.clearing ? "historyConfirm" : "historyClear"))
+          onClicked: {
+            if (historyView.clearing) Snitch.history.clear()
+            historyView.clearing = !historyView.clearing && !!Snitch.history.entries.length
+          }
+        }
+      }
+      Note { visible: !Snitch.history.entries.length; text: strings.t("historyEmpty") }
+      Repeater {
+        model: historyView.visible ? Snitch.history.entries : []
+        Column {
+          width: historyView.width
+          required property var modelData
+          Plain {
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: strings.t("event_" + parent.modelData.kind)
+          }
+          Note {
+            text: [Qt.locale(Commons.I18n.formatLocale).toString(new Date(parent.modelData.at * 1000),
+              Locale.ShortFormat), parent.modelData.detail].filter(Boolean).join(" · ")
+          }
+        }
+      }
+    }
     PanelSeparator {}
     Action {
       width: parent.width

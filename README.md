@@ -53,14 +53,34 @@ Quick Block creates regular-priority deny rules. The default covers all ports an
 
 ## Connection warnings
 
-Warnings are off by default. They run while you browse destinations in the popup or enable background alerts and require Python 3 at `/usr/bin/python3` with its standard library. They never create rules or probe destinations.
+Warnings are off by default. Threat list checks and Ollama reviews require Python 3 at `/usr/bin/python3` with its standard library. They never create rules or probe destinations.
 
 1. Under **Settings**, enable **Check destinations locally**. Choose **Download or refresh lists** to fetch the [HaGeZi Threat Intelligence Feeds](https://github.com/hagezi/dns-blocklists#threat-intelligence-feeds) Mini domain list and IPv4 list from jsDelivr over HTTPS. The CDN sees the download request and your public IP. The widget sends no lookup queries to the CDN. Refresh manually before the local copy expires after 48 hours.
 2. Open an app in Activity. A warning triangle marks visible destination names or IPs that match the lists. Open a row for the actual peer details from Little Snitch. The widget checks the hostname and its parent domains, the IPv4 address and whether the selection contains both allowed and blocked traffic. A shared IP or a parent domain can match unrelated sites. An unlisted destination can still be unsafe. Missing, expired and unsupported data are labeled separately.
 3. For optional AI assistance, start [Ollama in local-only mode](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features) with `OLLAMA_NO_CLOUD=1` on the server and install a small tool-capable GGUF model such as [qwen3:1.7b](https://ollama.com/library/qwen3:1.7b). Enable **Add a local Ollama review**, enter the installed model name and choose **Test model**. This checks model metadata. The widget never downloads a model.
 4. Open a destination. The widget displays the evidence first. The AI assessment is optional and can be wrong. Review the app, direction and exact destination before deciding whether to block. If Ollama is unavailable or returns an invalid response, the local checks and manual controls still work.
 
-The short-lived `profile_connection.py` helper receives input over a pipe. Only the two public lists are cached, in `$XDG_CACHE_HOME/spacedragon.littlesnitch/hagezi.txt` (normally under `~/.cache`). A failed refresh preserves the previous copy. The helper uses Ollama’s [tool-calling API](https://docs.ollama.com/capabilities/tool-calling) directly on `127.0.0.1:11434`. It accepts one argument-free `check_destination` call for the current selection. The model sees list outcomes, Punycode and public IP flags, direction and recent allow/block flags. App names, paths, domains, IPs and traffic contents stay out of the prompt. The tool has no general network, command or firewall interface. Changing the selection discards pending results.
+The short-lived `profile_connection.py` helper receives input over a pipe. The helper caches the two public lists in `$XDG_CACHE_HOME/spacedragon.littlesnitch/hagezi.txt` (normally under `~/.cache`). A failed refresh preserves the previous copy. The helper uses Ollama’s [tool-calling API](https://docs.ollama.com/capabilities/tool-calling) directly on `127.0.0.1:11434`. It accepts one argument-free `check_destination` call for the current selection. The model sees list outcomes, Punycode and public IP flags, direction and recent allow/block flags. App names, paths, domains, IPs and traffic contents stay out of the prompt. The tool has no general network, command or firewall interface. Changing the selection discards pending results.
+
+### Background alerts
+
+With live updates and local checks enabled, turn on **Background alerts** in Settings. One extra read-only view follows the last five minutes across displays. Every five seconds the widget samples up to 128 recent visible domain or IP labels, gradually expanding entries under the first 48 apps. This is best-effort coverage. Collapsed, missing or abbreviated names and busy periods can hide peers. Matching runs locally without Ollama. Refresh expired lists manually.
+
+Activity shows recent warnings for 15 minutes. A generic, transient desktop notice omits app and destination names. Repeated warnings for one app and peer are suppressed for 15 minutes, subject to a 1,024-key memory cap. The widget sends at most one notice per minute. Disabling background checks clears the list warnings in Activity. The shared watcher stops when both monitoring options are off.
+
+### Per-app activity
+
+Turn on **Watch for new app destinations** in Settings to learn up to 2,048 executable-chain and peer pairs in memory. This works independently of reputation lists and Ollama. It needs live updates. The first 30 seconds seed the baseline silently. An intact domain or IP seen for a verified executable after that can trigger an alert. Eight new labels in a minute for one app trigger a burst warning. Browsers and updates can legitimately do this. The observer shares the background view’s sampling limits. Missing identity data skips the comparison. Reconnection, disabling the option or **Reset learned destinations** starts learning over. Older pairs may be evicted and reported again.
+
+### Why a connection is allowed or denied
+
+Select an app or destination to see the current policy. The inspector shows the last enabled covering rule, a matching blocklist entry or the daemon default. More specific rules may apply to individual connections within a group. Drill down for a narrower selection. Current policy can differ from the rule in effect at the time of an earlier event. [Little Snitch documents rule precedence](https://help.obdev.at/littlesnitch-linux/rules).
+
+## Security history
+
+In **Settings → Security history**, choose **Off** (the default), **Session**, **1 day** or **7 days**. Open **Security history** from Activity or **View history** from Settings. The newest 100 warnings and confirmed changes made through the widget are shown. This includes background alerts, flagged selections, rule changes, blocklist toggles and filter changes. Other clients’ changes and cancelled or unconfirmed requests are excluded.
+
+**Session** keeps events in memory until the widget unloads. **1 day** and **7 days** save only event types and timestamps in the widget’s local preferences. Expired entries are pruned at startup and once a minute while running. **Show names this session** adds app and destination names to new entries in memory. Turning it off discards those names. Switching to Session clears the saved copy. Choose **Clear → Clear all?** to erase entries, or select **Off** to erase entries and stop recording.
 
 ## Using the widget
 
@@ -74,7 +94,7 @@ The short-lived `profile_connection.py` helper receives input over a pipe. Only 
 
 ## Local data and compatibility
 
-A single `snitch-bridge` process uses the Little Snitch web UI protocol at `ws://127.0.0.1:3031/stream` on the local machine. It connects directly and refuses redirects. The backend sleeps between socket events and scheduled updates. The bar refreshes once a second from a fixed-size history buffer. An open Activity, Rules or Blocklists tab uses an additional local connection in the same process. The five-minute app ranking refreshes every five seconds. The widget does not log or save traffic, store login credentials, or access private databases. Its only external requests are the optional manual list downloads described above.
+A single `snitch-bridge` process uses the Little Snitch web UI protocol at `ws://127.0.0.1:3031/stream` on the local machine. It connects directly and refuses redirects. The backend sleeps between socket events and scheduled updates. The bar refreshes once a second from a fixed-size history buffer. An open Activity, Rules or Blocklists tab uses an additional local connection in the same process. The five-minute app ranking refreshes every five seconds. The widget keeps traffic samples in memory. Optional security history saves only event types and timestamps. The widget neither stores login credentials nor accesses private databases. Its only external requests are the optional manual list downloads described above.
 
 The widget follows the daemon's network scope. Its temporary chart selections leave the browser's saved time range alone. When history is coarser than five seconds, the chart fills from live events. If the local interface requires login, use the browser. The bridge is tied to the Linux web UI protocol and may need adjustment after a Little Snitch upgrade. Timed Quick Blocks request the daemon’s native Until lifetime, so the widget does not need to stay running to delete a rule. The Linux 1.1.1 UI displays deadlines but its editor only creates permanent rules. Verify timed rule support on your daemon. If the change is unconfirmed, check Rules in Little Snitch before retrying. The widget never retries a timed request as permanent. The Rules tab shows deadlines and lets you remove a Quick Block early. There is no timed global filter pause.
 
@@ -102,21 +122,11 @@ node tests/tooltip.cjs
 python3 -B tests/test_profile.py
 ./tests/connections.sh
 ./tests/feed.sh
+./tests/background.sh
+./tests/history.sh
 ./tests/bundles.sh
 ```
 
 Run `./tests/popup.sh` in an unlocked Omarchy session to check opening, Connections, Quick Block keyboard focus, closing and reopening. It displays a temporary bar and panel for a few seconds using simulated data. Leave the panel undisturbed until the test finishes.
 
-### Background alerts
-
-With live updates and local checks enabled, turn on **Background alerts** in Settings. One extra read-only view follows the last five minutes across displays. Every five seconds the widget samples up to 128 recent visible domain or IP labels, gradually expanding entries under the first 48 apps. This is best-effort coverage. Collapsed, missing or abbreviated names and busy periods can hide peers. Matching runs locally without Ollama. Refresh expired lists manually.
-
-Activity shows recent warnings for 15 minutes. A generic, transient desktop notice omits app and destination names. Repeated warnings for one app and peer are suppressed for 15 minutes, subject to a 1,024-key memory cap. The widget sends at most one notice per minute. Disabling background checks removes the watcher and its alerts. Run `python3 tests/live_watch.py` for an optional read-only daemon check that prints counts only.
-
-### Per-app activity
-
-Turn on **Watch for new app destinations** in Settings to learn up to 2,048 executable-chain and peer pairs in memory. This works independently of reputation lists and Ollama. It needs live updates. The first 30 seconds seed the baseline silently. An intact domain or IP seen for a verified executable after that can trigger an alert. Eight new labels in a minute for one app trigger a burst warning. Browsers and updates can legitimately do this. The observer shares the background view’s sampling limits. Missing identity data skips the comparison. Reconnection, disabling the option or **Reset learned destinations** starts learning over. Older pairs may be evicted and reported again.
-
-### Why a connection is allowed or denied
-
-Select an app or destination to see the current policy. The inspector shows the last enabled covering rule, a matching blocklist entry or the daemon default. More specific rules may apply to individual connections within a group. Drill down for a narrower selection. Current policy can differ from the rule in effect at the time of an earlier event. [Little Snitch documents rule precedence](https://help.obdev.at/littlesnitch-linux/rules).
+With Little Snitch running, use `python3 tests/live_watch.py` and `python3 tests/live_watch.py --behavior` for optional read-only sampling checks. Both print counts without connection labels.

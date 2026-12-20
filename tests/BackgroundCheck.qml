@@ -28,6 +28,7 @@ ShellRoot {
     id: monitor
     store: root
     onNotify: root.notices++
+    onObserved: events => P.Snitch.history.record(events)
   }
   Timer {
     id: timer
@@ -38,6 +39,7 @@ ShellRoot {
       switch (++root.step) {
       case 1:
         root.check(!root.client && !root.notices, "off by default")
+        P.Snitch.prefs.historyMode = "session"
         root.prefs = {live:true, checkDestinations:true, background:true}
         break
       case 2:
@@ -49,6 +51,7 @@ ShellRoot {
         root.publish(2005, "Browser")
         root.publish(2010, "Mail")
         root.check(root.notices === 1 && monitor.alerts.length === 2, "deduplication and throttle")
+        root.check(P.Snitch.history.entries.length === 2, "history includes quiet alerts once")
         root.publish(2901, "Browser")
         break
       case 4:
@@ -64,6 +67,7 @@ ShellRoot {
         root.client.receive({channel:5,status:"online",stamp:3000,peers:[],
           events:[{kind:"firstSeen",app:"Browser",root:1,name:"new.example"}]})
         root.check(monitor.alerts.length === 1, "new peer")
+        root.check(P.Snitch.history.entries[0]?.kind === "firstSeen", "new peer recorded")
         monitor.resetBaseline()
         root.check(!monitor.alerts.length, "forget baseline")
         break

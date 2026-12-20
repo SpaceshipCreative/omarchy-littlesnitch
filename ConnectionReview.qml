@@ -10,12 +10,23 @@ Column {
   readonly property bool ipHit: facts?.ip === "listed"
   readonly property bool mixed: !!facts?.recently_allowed && !!facts.recently_blocked
   readonly property bool warning: domainHit || ipHit || mixed
+  readonly property string selection: peer ? JSON.stringify([peer.row, peer.name, peer.dns, peer.ip, peer.direction]) : ""
+  property bool recorded: false
+  onSelectionChanged: recorded = false
   visible: !!peer
   spacing: Style.space(4)
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   ProfileTask {
     id: check
+    onResultChanged: {
+      if (result.facts && !review.recorded && review.peer && (result.facts.domain === "listed"
+          || result.facts.ip === "listed" || result.facts.recently_allowed && result.facts.recently_blocked
+          || result.review === true)) {
+        review.recorded = true
+        Snitch.history.record([{kind:"review",app:review.peer.name,name:review.peer.dns || review.peer.ip}])
+      }
+    }
     request: review.peer ? {
       action: "inspect", row: review.peer.row, dns: review.peer.dns, ip: review.peer.ip,
       direction: review.peer.direction, blocked: review.peer.blocked, allowed: review.peer.allowed,

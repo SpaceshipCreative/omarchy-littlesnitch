@@ -23,6 +23,7 @@ Item {
   property double checkedAt: 0
   property var batch: []
   signal notify()
+  signal observed(var events)
 
   function clear() {
     alerts = []
@@ -42,6 +43,7 @@ Item {
     }
     if (!fresh.length) return
     fresh.sort((a,b) => Number(b.kind === "burst") - Number(a.kind === "burst"))
+    observed(fresh)
     alerts = fresh.concat(alerts).slice(0, 12)
     if (!lastNotice || stamp - lastNotice >= 60) {
       lastNotice = stamp

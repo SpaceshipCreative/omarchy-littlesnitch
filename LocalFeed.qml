@@ -11,7 +11,7 @@ Item {
   property var pending: null
   property bool failed: false
   signal reviewed(var result)
-  signal applied(string kind)
+  signal applied(string kind, var item, bool disabled)
 
   function start() {
     if (!wanted || channel >= 0) return
@@ -85,9 +85,10 @@ Item {
           r => r.id === item.id && r.disabled !== item.disabled)
     }
     if (confirmed) {
+      const disabled = pending.disabled === true
       deadline.stop()
       pending = null
-      applied(kind)
+      applied(kind, item, disabled)
     }
   }
 

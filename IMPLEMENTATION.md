@@ -37,3 +37,18 @@ Test valid and invalid ranges, masks, confirmation tampering, scope mismatches a
 Add a bounded, opt-in review log for alerts and confirmed policy changes. Offer retention choices, redaction and immediate clearing. Keep history local, with a session-only option and no saved traffic by default.
 
 Test retention, limits, redaction, clearing, disabling and safe rendering. Re-run the complete suite and package checks, then record remaining verification limits.
+
+## Verification for 1.5.0
+
+| Feature | Checks performed |
+| --- | --- |
+| Background alerts | Read-only live sampling, simulated list matches, deduplication, throttling and stopping |
+| Per-app activity | Read-only live learning, simulated warm-up, new peers, bursts, reset and memory limits |
+| Decision explanations | Rule ordering, disabled entries, blocklist matches, defaults and popup text |
+| Timed blocks | Simulated creation, deadline changes, elapsed reviews, exact readback and early removal controls |
+| Port and protocol controls | Validation, observed scope, review, duplicate matching and refusal of broader acknowledgements |
+| Security history | Warning deduplication, successful and failed changes, retention, malformed data, label redaction and clearing across three launches |
+
+The desktop popup check used a simulated bridge on Wayland. The connection tests used a simulated Ollama response. Both architecture archives passed validation. The x86-64 executable ran under QEMU. Native x86-64 desktop behavior and real model quality remain unverified.
+
+Live checks only read from Little Snitch. No test wrote to the installed firewall. The Linux 1.1.1 editor displays expiry dates but creates permanent rules. A test on a disposable daemon is still needed to confirm that it accepts timed rules, enforces the requested scope and removes the restriction at the deadline.
