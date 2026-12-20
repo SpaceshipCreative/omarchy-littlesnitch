@@ -114,9 +114,25 @@ ShellRoot {
       } else if (n === 15) {
         const form = root.find(panel, item => item.objectName === "quickBlock")
         root.check(form && form.draft().remote === "mail.example.org" && form.draft().name === "/usr/bin/browser", "rule preview")
-        root.click("Cancel")
-        root.click("Back to Activity")
+        root.check(form.draft().duration === 0, "permanent default")
+        root.click("15 min")
+        root.check(form.draft().duration === 900, "timed duration")
+        root.click("Review rule")
       } else if (n === 16) {
+        root.check(panel.confirmation?.item.until > Date.now()/1000 &&
+                   root.find(panel, item => String(item.text).includes("Expires ")), "absolute deadline")
+        root.capture("review")
+        root.click("Cancel")
+        root.click("Review rule")
+      } else if (n === 17) {
+        root.click("Block")
+      } else if (n === 18) {
+        root.check(panel.tab === 1 && root.named("Deny rule saved in Little Snitch."), "saved timed rule")
+        root.check(root.find(panel, item => String(item.text).startsWith("Expires ")), "timed rule in list")
+        root.click("Remove")
+        root.click("Cancel")
+        root.click("Activity")
+      } else if (n === 19) {
         root.check(!panel.connections && !root.named("Review this connection"), "cleared selection and warning")
         console.log("PASS connections, pinned Back, list checks, review and cancellation")
         Qt.quit()

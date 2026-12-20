@@ -19,6 +19,7 @@ Column {
   property bool wholeApp: !!source?.wholeApp
   property bool subdomains: !!source?.domain
   property int direction: source?.direction || (source?.row ? 0 : 1)
+  property int duration: 0
   readonly property string address: target.text.trim()
   readonly property bool ip: /^[a-fA-F0-9:.]+(\/[0-9]+)?$/.test(address)
     && (address.includes(":") || /^[0-9./]+$/.test(address))
@@ -26,7 +27,7 @@ Column {
   readonly property bool ready: !busy && direction > 0 && (wholeApp || !!address)
     && (!specific || !!executable.text.trim())
   function draft() {
-    return {direction, name: specific ? executable.text.trim() : "",
+    return {direction, duration, name: specific ? executable.text.trim() : "",
       via: specific && fromApp ? source.via || "" : "",
       remote: wholeApp ? "" : address,
       scope: wholeApp ? "any" : ip ? "ipAddresses" : subdomains ? "domains" : "hosts"}
@@ -161,6 +162,20 @@ Column {
     }
   }
   Hint { visible: !editor.direction; text: strings.t("chooseDirection") }
+  Label { text: strings.t("duration") }
+  RowLayout {
+    width: parent.width
+    Repeater {
+      model: [0, 900, 3600, 86400]
+      Choice {
+        required property int modelData
+        text: Display.safe(strings.t("duration" + modelData))
+        selected: editor.duration === modelData
+        onClicked: editor.duration = modelData
+      }
+    }
+  }
+  Hint { visible: editor.duration > 0; text: strings.t("timedHint") }
   Hint { visible: !!editor.problem; text: editor.problem ? strings.t(editor.problem) : ""; color: Commons.Color.urgent }
   RowLayout {
     width: parent.width

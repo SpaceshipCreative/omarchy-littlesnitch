@@ -1,9 +1,24 @@
-// Quick Block only creates explicit, permanent deny rules. These are the
+// Quick Block only creates explicit deny rules. These are the
 // same fields as Little Snitch for Linux's Add Rule dialog.
 use serde_json::{json, Value};
 use std::net::IpAddr;
 
 const NOTE: &str = "Omarchy Quick Block";
+
+pub fn expiry(raw: &Value) -> Option<u64> {
+    if raw == "Forever" {
+        return Some(0);
+    }
+    let fields = raw.as_object()?;
+    if fields.len() != 1 {
+        return None;
+    }
+    fields
+        .get("Until")
+        .or_else(|| fields.get("until"))?
+        .as_u64()
+        .filter(|t| (1..=253402300799).contains(t))
+}
 
 pub fn path(s: &str) -> bool {
     s.starts_with('/') && s.len() <= 240 && s.trim() == s &&
@@ -53,6 +68,13 @@ pub fn dns(s: &str) -> Option<String> {
 }
 
 pub fn validate(input: &Value) -> Result<Value, &'static str> {
+    let duration = match input.get("duration") {
+        None => 0,
+        Some(v) => v
+            .as_u64()
+            .filter(|d| matches!(d, 0 | 900 | 3600 | 86400))
+            .ok_or("invalidDuration")?,
+    };
     let name = input["name"].as_str().ok_or("invalidApp")?;
     let via = input["via"].as_str().ok_or("invalidApp")?;
     if (!name.is_empty() && !path(name)) || (!via.is_empty() && (name.is_empty() || !path(via))) {
@@ -72,11 +94,16 @@ pub fn validate(input: &Value) -> Result<Value, &'static str> {
     };
     Ok(
         json!({"name":name,"via":via,"direction":direction,"scope":scope,
-        "remote":remote,"action":"deny"}),
+        "remote":remote,"action":"deny","duration":duration}),
     )
 }
 
 pub fn add(item: &Value, now: u64) -> Value {
+    let lifetime = if item["duration"] == 0 {
+        json!("Forever")
+    } else {
+        json!({"Until":item["until"]})
+    };
     let executable = |key: &str| item[key].as_str().filter(|s| !s.is_empty());
     let mut remote = json!({"type":item["scope"]});
     if item["scope"] != "any" {
@@ -85,7 +112,7 @@ pub fn add(item: &Value, now: u64) -> Value {
     json!({"action":"addRule","rule":{
         "id":0,"primaryExecutable":executable("name"),"viaExecutable":executable("via"),
         "direction":item["direction"],"remotePattern":remote,"protocol":31,"port":"Any",
-        "priority":1,"isDisabled":false,"action":"deny","lifetime":"Forever",
+        "priority":1,"isDisabled":false,"action":"deny","lifetime":lifetime,
         "creationDate":now,"modificationDate":now,"notes":NOTE
     }})
 }
@@ -110,7 +137,7 @@ pub fn owned(raw: &Value, row: &Value) -> bool {
     raw["notes"] == NOTE
         && raw["action"] == "deny"
         && raw["priority"] == 1
-        && raw["lifetime"] == "Forever"
+        && expiry(&raw["lifetime"]).is_some_and(|until| row["until"] == until)
         && raw["id"].as_i64().is_some_and(|i| i > 0)
         && complete("primaryExecutable", &row["name"])
         && complete("viaExecutable", &row["via"])

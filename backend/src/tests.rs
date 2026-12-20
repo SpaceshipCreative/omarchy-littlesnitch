@@ -699,3 +699,52 @@ fn current_policy_uses_the_last_enabled_covering_match_only() {
     assert!(inspect(Value::Null).is_null());
     assert!(inspect(json!(vec![disabled; 4097])).is_null());
 }
+
+#[test]
+fn timed_denies_pin_the_deadline_and_never_fall_back_to_forever() {
+    for seconds in [900u64, 3600, 86400] {
+        let mut p = rules();
+        let mut d = draft();
+        d["duration"] = json!(seconds);
+        d["until"] = json!(1);
+        let prepare = |p: &mut Policies| {
+            p.action_at(&json!({"kind":"preview","item":d}), 1000);
+            p.snapshot().unwrap()["review"]["item"].clone()
+        };
+        let create = |v: &Value| json!({"kind":"create","item":v});
+        let mut tampered = prepare(&mut p);
+        assert_eq!(tampered["until"], 1000 + seconds);
+        tampered["until"] = json!(0);
+        assert!(p.action_at(&create(&tampered), 1001).is_none());
+        let too_late = prepare(&mut p);
+        assert!(p.action_at(&create(&too_late), 1000 + seconds).is_none());
+        let rollback = prepare(&mut p);
+        assert!(p.action_at(&create(&rollback), 999).is_none());
+        let valid = prepare(&mut p);
+        let mut rule = p.action_at(&create(&valid), 1005).unwrap()["rule"].clone();
+        assert_eq!(rule["lifetime"], json!({"Until":1000+seconds}));
+        rule["id"] = json!(99);
+        p.receive(&json!([{"update":"setRules","rules":[rule]}]).to_string());
+        let row = p.snapshot().unwrap()["rules"][0].clone();
+        assert_eq!(row["until"], 1000 + seconds);
+        assert_eq!(row["quick"], true);
+        p.action_at(&json!({"kind":"preview","item":d}), 1010);
+        assert_eq!(p.snapshot().unwrap()["review"]["error"], "duplicate");
+        assert!(p
+            .action_at(&json!({"kind":"remove","item":row}), 1015)
+            .is_some());
+        rule["lifetime"] = json!({"Until":0});
+        p.receive(&json!([{"update":"setRules","rules":[rule]}]).to_string());
+        assert_eq!(p.snapshot().unwrap()["rules"][0]["quick"], false);
+        assert!(p
+            .action_at(&json!({"kind":"remove","item":row}), 1015)
+            .is_none());
+    }
+    assert_eq!(quick::expiry(&json!({"until":12345})), Some(12345));
+    assert_eq!(quick::expiry(&json!({"Until":123,"until":456})), None);
+    for invalid in [json!(-1), json!("900"), json!(1), json!(null), json!(true)] {
+        let mut d = draft();
+        d["duration"] = invalid;
+        assert_eq!(quick::validate(&d), Err("invalidDuration"));
+    }
+}

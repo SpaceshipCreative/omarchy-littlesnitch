@@ -94,12 +94,25 @@ Item {
     const destination = rule.scope === "any" ? strings.t("anyServer")
       : strings.t(rule.scope === "domains" ? "domainTree" : rule.scope === "hosts" ? "hostOnly" : "ipOnly").arg(rule.remote)
     return [processName(rule), destination, strings.t(["", "outgoing", "incoming", "both"][rule.direction]),
-      strings.t("permanent")].join("\n")
+      strings.t("allTraffic"), lifetime(rule)].join("\n")
+  }
+
+  function lifetime(rule) {
+    if (!rule.until) return strings.t("permanent")
+    const time = Qt.locale(Commons.I18n.formatLocale).toString(new Date(rule.until * 1000), "yyyy-MM-dd HH:mm:ss")
+    if (expired(rule)) return strings.t("expiredAt").arg(time)
+    if (rule.duration) return strings.t("timedUntil").arg(strings.t("duration" + rule.duration)).arg(time)
+    return strings.t("until").arg(time)
+  }
+
+  function expired(rule) {
+    return !!rule?.until && rule.until <= (panel.snapshot.end || Math.floor(Date.now() / 1000) - 1) + 1
   }
 
   function submit() {
     const c = confirmation
     if (!c || busy || !online) return
+    if (c.kind === "create" && expired(c.item)) return
     confirmation = null
     if (c.kind === "create") {
       policyFeed.change({kind: c.kind, item: c.item, before: panel.policies.rules.map(r => r.id)})
@@ -122,7 +135,9 @@ Item {
   LocalFeed {
     transport: Snitch
     id: policyFeed
-    wanted: panel.online && (panel.policyTab || panel.editing || !!pending)
+    // Read tab directly. Closing the editor during a successful create must
+    // keep this subscription alive until the new rule is visible.
+    wanted: panel.online && (panel.tab === 1 || panel.tab === 2 || panel.editing || !!pending)
     mode: "policies"
     onReviewed: result => {
       if (!panel.editing) return
@@ -364,6 +379,7 @@ Item {
           foreground: panel.danger
           bordered: true
           enabled: panel.online && !panel.busy && (prompt.change?.kind === "filter" || panel.policies.status === "online")
+            && (prompt.change?.kind !== "create" || !panel.expired(prompt.change.item))
           onClicked: panel.submit()
         }
       }
@@ -717,6 +733,7 @@ Item {
               opacity: entry.modelData.disabled ? 0.6 : 1
             }
             Note { visible: entry.rule; text: entry.rule ? panel.target(entry.modelData) : "" }
+            Note { visible: !!entry.modelData.until; text: panel.lifetime(entry.modelData) }
             Note { visible: entry.modelData.id < 1; text: strings.t("factory") }
           }
           Action {
@@ -730,7 +747,7 @@ Item {
             trackHeight: Style.space(16)
             checked: !entry.modelData.disabled
             busy: panel.busy
-            interactive: entry.modelData.id > 0
+            interactive: entry.modelData.id > 0 && !panel.expired(entry.modelData)
             opacity: interactive ? 1 : 0.5
             onToggled: panel.ask(entry.rule ? "rule" : "list", entry.modelData)
           }

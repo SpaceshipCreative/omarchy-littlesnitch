@@ -704,6 +704,7 @@ impl Policies {
             return;
         }
         let mut row = rule_fields(r, key, disabled);
+        row["until"] = json!(quick::expiry(&r["lifetime"]));
         row["quick"] = Value::Bool(quick::owned(r, &row));
         self.rules.insert(key, row);
     }
@@ -757,25 +758,39 @@ impl Policies {
             "listsTruncated":self.lists_truncated,"review":self.review.take()})
         })
     }
-    fn validate(&self, item: &Value) -> Result<Value, &'static str> {
+    fn validate(&self, item: &Value, now: u64) -> Result<Value, &'static str> {
         let draft = quick::validate(item)?;
         if self.rules_truncated || self.rules.len() >= POLICY_LIMIT {
             return Err("tooManyRules");
         }
-        if self.rules.values().any(|r| quick::matches(r, &draft)) {
+        if self.rules.values().any(|r| {
+            quick::matches(r, &draft)
+                && !matches!(r["until"].as_u64(), Some(t) if t > 0 && t <= now)
+        }) {
             return Err("duplicate");
         }
         Ok(draft)
     }
     pub fn action(&mut self, cmd: &Value) -> Option<Value> {
+        self.action_at(cmd, crate::now())
+    }
+    pub fn action_at(&mut self, cmd: &Value, now: u64) -> Option<Value> {
         let item = &cmd["item"];
         if !self.ready {
             return None;
         }
         match cmd["kind"].as_str()? {
             "preview" => {
-                self.review = Some(match self.validate(item) {
-                    Ok(draft) => json!({"item":draft}),
+                self.review = Some(match self.validate(item, now) {
+                    Ok(mut draft) => {
+                        let duration = draft["duration"].as_u64()?;
+                        draft["until"] = json!(if duration == 0 {
+                            0
+                        } else {
+                            now.checked_add(duration)?
+                        });
+                        json!({"item":draft})
+                    }
                     Err(message) => json!({"error":message}),
                 });
                 self.reviewed = self.review.as_ref().and_then(|r| r.get("item")).cloned();
@@ -783,8 +798,15 @@ impl Policies {
             }
             "create" => {
                 let review = self.reviewed.take()?;
-                return (review == *item && self.validate(item).is_ok())
-                    .then(|| quick::add(item, crate::now()));
+                let until = review["until"].as_u64()?;
+                let duration = review["duration"].as_u64()?;
+                let valid = if duration == 0 {
+                    until == 0
+                } else {
+                    until > now && until - now <= duration
+                };
+                return (review == *item && valid && self.validate(item, now).is_ok())
+                    .then(|| quick::add(item, now));
             }
             _ => {}
         }

@@ -35,6 +35,10 @@ while IFS= read -r line; do
   jq -c '
     {channel,status:"online"} + (
       if .mode == "policies" then {rules:[],lists:[]}
+      elif .kind == "preview" then
+        {rules:[],lists:[],review:{item:(.item + {action:"deny",until:((now | floor) + .item.duration)})}}
+      elif .kind == "create" and .item.duration == 900 and .item.until > now then
+        {rules:[(.item | del(.duration) | . + {id:7,quick:true,disabled:false,protocol:31,port:"Any"})],lists:[]}
       elif .kind == "app" and .id == 1 then
         {selected:1,depth:1,current:"Browser",inspector:{row:1,name:"/usr/bin/browser",validApp:true},
          hosts:[{id:2,name:"mail.example.org",indicator:"mail.example.org",last:998},

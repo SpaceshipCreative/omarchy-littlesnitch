@@ -7,6 +7,15 @@ import "plugin" as P
 ShellRoot {
   id: root
   property int step: 0
+  function openFeed() { return 23 }
+  function closeFeed() {}
+  function send() {}
+  P.LocalFeed {
+    id: policy
+    transport: root
+    mode: "policies"
+    wanted: true
+  }
 
   function check(ok, label) {
     if (!ok) {
@@ -26,6 +35,16 @@ ShellRoot {
       const feed = P.Snitch.feed
       const n = ++root.step
       if (n === 1) {
+        const report = rule => policy.receive({status:"online", channel:23, rules:rule ? [rule] : []})
+        const item = {name:"/bin/app",via:"",action:"deny",direction:1,scope:"hosts",
+                      remote:"example.org",until:2000}
+        report(null)
+        policy.change({kind:"create",item,before:[]})
+        const saved = Object.assign({quick:true,disabled:false,id:1}, item)
+        report(Object.assign({}, saved, {until:0}))
+        root.check(!!policy.pending, "permanent cannot confirm timed rule")
+        report(saved)
+        root.check(!policy.pending, "exact lifetime confirmed")
         P.Snitch.bars = 1
         P.Snitch.popups = 1
       } else if (n === 4) {
