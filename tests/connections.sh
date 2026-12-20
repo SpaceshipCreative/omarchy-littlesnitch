@@ -41,7 +41,8 @@ while IFS= read -r line; do
                 {id:3,name:"example.net",indicator:"example.net",last:999}]}
       elif .kind == "drill" then
         {selected:1,depth:2,current:"mail.example.org",
-         inspector:{row:2,name:"/usr/bin/browser",validApp:true,dns:"mail.example.org",ip:"192.0.2.7",direction:1}}
+         inspector:{row:2,name:"/usr/bin/browser",validApp:true,dns:"mail.example.org",ip:"192.0.2.7",direction:1,
+           decision:{kind:"default",action:"allow",related:false}}}
       elif .kind == "unsubscribe" then empty
       elif .kind == "subscribe" or .kind == "app" then
         {recent:[range(1;48) | {id:.,name:("Browser " + tostring),last:999}],

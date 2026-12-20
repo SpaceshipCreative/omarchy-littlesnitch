@@ -68,6 +68,24 @@ Item {
     confirmation = {kind, item, disabled: disabling, title}
   }
 
+  function explain(decision) {
+    if (snapshot.disabled) return strings.t("policyOff")
+    if (!decision) return strings.t("policyUnknown")
+    const action = strings.t(decision.action)
+    let reason
+    if (decision.kind === "rule") {
+      const rule = decision.rule
+      reason = strings.t("policyRule").arg(action).arg(rule.id)
+        + "\n" + processName(rule) + " · " + target(rule)
+    } else if (decision.kind === "blocklist") {
+      reason = strings.t("policyBlocklist").arg(decision.value)
+      if (decision.names.length) reason += "\n" + decision.names.join(", ")
+    } else {
+      reason = strings.t("policyDefault").arg(action)
+    }
+    return decision.related ? reason + "\n" + strings.t("policyExceptions") : reason
+  }
+
   function startBlock(source) {
     if (!busy && online) blockSource = source || ({})
   }
@@ -503,6 +521,11 @@ Item {
           activity.inspection.dns, activity.inspection.ip,
           activity.inspection.direction ? strings.t(activity.inspection.direction === 1 ? "outgoing" : "incoming") : ""]
           .filter(v => v && v !== activity.interval.current).join("\n") : ""
+      }
+      Note {
+        visible: activity.selection && !!activity.inspection
+        opacity: 1
+        text: panel.explain(activity.inspection?.decision)
       }
       ConnectionReview {
         width: parent.width

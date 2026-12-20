@@ -98,6 +98,10 @@ ShellRoot {
       } else if (n === 11) {
         root.named("mail.example.org").parent.activated()
       } else if (n === 12) {
+        root.check(root.named("Current policy · Allow by default"), "current decision")
+        const rule = {id:4,remote:"example.net",scope:"hosts",direction:1,port:"443",protocol:2}
+        root.check(panel.explain({kind:"rule",action:"deny",rule,related:true}).includes("rule #4"), "rule explanation")
+        root.check(panel.explain({kind:"blocklist",action:"deny",value:"example.org",names:["Test"]}).includes("Test"), "blocklist explanation")
         root.check(root.named("Review this connection"), "inspector warning")
         root.capture("warning")
         P.Snitch.prefs.modelName = "fast"

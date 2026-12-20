@@ -667,3 +667,35 @@ fn behavioral_baseline_is_bounded_and_starts_empty() {
     }
     assert!(Watch::behavioral().snapshot(1000).is_none());
 }
+
+#[test]
+fn current_policy_uses_the_last_enabled_covering_match_only() {
+    let mut f = details();
+    f.action(&json!({"kind":"app","id":1}), 1000);
+    let mut inspect = |cover: Value| {
+        let frame = json!([{"update":"setInspector","row":1,"defaultAction":"allow",
+            "coveringRules":cover,"relatedRules":[{"type":"rule","id":2,"action":"deny"}]}]);
+        f.receive(&frame.to_string(), 1000);
+        f.snapshot().unwrap()["inspector"]["decision"].clone()
+    };
+    let allow = json!({"type":"rule","id":8,"action":"allow","isDisabled":false,
+        "remotePattern":{"type":"domains","value":"example.org"},"protocol":2,"port":"443","direction":1});
+    let disabled = json!({"type":"rule","id":5,"action":"deny","isDisabled":true});
+    let listed = json!({"type":"blocklist","isDisabled":false,"value":"test.example",
+        "blocklists":[[1,"List\u{202e} A"],[2,"List B"]]});
+    assert_eq!(
+        inspect(json!([disabled])),
+        json!({"kind":"default","action":"allow","related":true})
+    );
+    let s = inspect(json!([listed, allow, disabled]));
+    assert_eq!(s["rule"]["id"], 8);
+    assert_eq!(s["rule"]["remote"], "example.org");
+    assert_eq!(s["rule"]["port"], "443");
+    let blocked = inspect(json!([allow, listed, disabled]));
+    assert_eq!(blocked["action"], "deny");
+    assert_eq!(blocked["names"], json!(["List A", "List B"]));
+    assert!(inspect(json!([listed,{"type":"future","isDisabled":false}])).is_null());
+    assert!(inspect(json!([{"type":"rule","action":"deny"}])).is_null());
+    assert!(inspect(Value::Null).is_null());
+    assert!(inspect(json!(vec![disabled; 4097])).is_null());
+}

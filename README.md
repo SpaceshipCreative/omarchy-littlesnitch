@@ -116,3 +116,7 @@ Activity shows recent warnings for 15 minutes. A generic, transient desktop noti
 ### Per-app activity
 
 Turn on **Watch for new app destinations** in Settings to learn up to 2,048 executable-chain and peer pairs in memory. This works independently of reputation lists and Ollama. It needs live updates. The first 30 seconds seed the baseline silently. An intact domain or IP seen for a verified executable after that can trigger an alert. Eight new labels in a minute for one app trigger a burst warning. Browsers and updates can legitimately do this. The observer shares the background view’s sampling limits. Missing identity data skips the comparison. Reconnection, disabling the option or **Reset learned destinations** starts learning over. Older pairs may be evicted and reported again.
+
+### Why a connection is allowed or denied
+
+Select an app or destination to see the current policy. The inspector shows the last enabled covering rule, a matching blocklist entry or the daemon default. More specific rules may apply to individual connections within a group. Drill down for a narrower selection. Current policy can differ from the rule in effect at the time of an earlier event. [Little Snitch documents rule precedence](https://help.obdev.at/littlesnitch-linux/rules).

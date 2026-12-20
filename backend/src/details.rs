@@ -113,6 +113,55 @@ impl Row {
     }
 }
 
+fn rule_fields(r: &Value, key: i64, disabled: bool) -> Value {
+    let p = &r["remotePattern"];
+    json!({"id":key,"disabled":disabled,"action":r["action"],
+            "name":label(&r["primaryExecutable"],240),"via":label(&r["viaExecutable"],240),
+            "remote":label(&p["value"],253),"scope":label(&p["type"],24),
+            "port":label(&r["port"],48),"direction":number(&r["direction"]),"protocol":number(&r["protocol"])})
+}
+
+// The inspector orders covering matches from lowest to highest precedence.
+// Related matches only cover a subset of the selection.
+fn decision(op: &Value) -> Option<Value> {
+    let default = op["defaultAction"]
+        .as_str()
+        .filter(|s| matches!(*s, "allow" | "deny"))?;
+    let covering = op["coveringRules"].as_array()?;
+    if covering.len() > ROW_LIMIT {
+        return None;
+    }
+    let related = op["relatedRules"].as_array().is_some_and(|v| !v.is_empty());
+    let mut result = json!({"kind":"default","action":default});
+    for entry in covering.iter().rev() {
+        if entry["isDisabled"].as_bool()? {
+            continue;
+        }
+        result = match entry["type"].as_str()? {
+            "rule" if matches!(entry["action"].as_str(), Some("allow" | "deny")) => {
+                let key = id(&entry["id"])?;
+                json!({"kind":"rule", "action":entry["action"], "rule":rule_fields(entry,key,false)})
+            }
+            "blocklist" => {
+                let names: Vec<_> = items(&entry["blocklists"])
+                    .take(3)
+                    .map(|v| label(&v[1], 96))
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                let value = label(&entry["value"], 253);
+                if value.is_empty() {
+                    return None;
+                }
+                json!({"kind":"blocklist","action":"deny","names":names,"value":value})
+            }
+            _ => return None,
+        };
+        break;
+    }
+    result["related"] = json!(related);
+    Some(result)
+}
+
 #[derive(Default)]
 pub struct Focus {
     rows: Vec<Row>,
@@ -145,7 +194,7 @@ impl Focus {
                 == ip;
         self.inspector = Some(
             json!({"row":op["row"],"name":name,"via":via,"validApp":valid_app,
-            "dns":dns,"domain":remote["type"]=="domain","ip":ip,"preferIp":prefer_ip,
+            "decision":decision(op),"dns":dns,"domain":remote["type"]=="domain","ip":ip,"preferIp":prefer_ip,
             "direction":op["isInbound"].as_bool().map(|b| if b {2} else {1})}),
         );
     }
@@ -654,11 +703,7 @@ impl Policies {
         if !matches!(r["action"].as_str(), Some("allow" | "deny")) {
             return;
         }
-        let p = &r["remotePattern"];
-        let mut row = json!({"id":key,"disabled":disabled,"action":r["action"],
-            "name":label(&r["primaryExecutable"],240),"via":label(&r["viaExecutable"],240),
-            "remote":label(&p["value"],253),"scope":label(&p["type"],24),
-            "port":label(&r["port"],48),"direction":number(&r["direction"]),"protocol":number(&r["protocol"])});
+        let mut row = rule_fields(r, key, disabled);
         row["quick"] = Value::Bool(quick::owned(r, &row));
         self.rules.insert(key, row);
     }
