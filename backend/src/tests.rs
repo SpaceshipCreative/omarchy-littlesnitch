@@ -587,3 +587,83 @@ fn watch_expands_recent_rows_and_only_reports_intact_peers() {
         .actions(&json!({"kind":"filter","disabled":true}), 1000)
         .is_empty());
 }
+
+#[test]
+fn behavior_requires_a_verified_identity_and_learns_per_app() {
+    let mut watch = Watch::behavioral();
+    watch.receive(r#"[{"update":"insertConnectionRows","rows":[{"id":1,"title":"Browser","indentationLevel":0},{"id":2,"title":"Browser","indentationLevel":0}]}]"#,1000);
+    let peer = |key, host: &str, at| {
+        json!({"id":key,"indentationLevel":1,"title":host,
+        "isLeaf":true,"statistics":{"lastAllowed":at}})
+    };
+    let update = |items: Vec<Value>, now: u64| {
+        json!([
+        {"update":"insertConnectionRows","afterId":1,"rows":items},
+        {"update":"setTrafficData","data":{"startTime":now-300,"timeQuantum":1,"blockCount":vec![0;300]}}
+    ]).to_string()
+    };
+    watch.receive(&update(vec![peer(10, "old.example", 990)], 1000), 1000);
+    assert!(watch.snapshot(1000).unwrap()["events"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert!(watch
+        .expand(1001)
+        .contains(&json!({"action":"selectRow","id":1})));
+    watch.receive(
+        r#"[{"update":"setInspector","row":1,"primaryExecutable":"/usr/bin/mail"}]"#,
+        1002,
+    );
+    assert_eq!(watch.snapshot(1005).unwrap()["learning"], true);
+    let rows = (0..8)
+        .map(|n| peer(20 + n, &format!("site{n}.example"), 1038))
+        .collect();
+    watch.receive(&update(rows, 1040), 1040);
+    let s = watch.snapshot(1040).unwrap();
+    let events = s["events"].as_array().unwrap();
+    assert_eq!(events.len(), 8);
+    assert_eq!(events.iter().filter(|e| e["kind"] == "burst").count(), 1);
+    assert!(!s.to_string().contains("/usr/bin"));
+    assert_eq!(watch.snapshot(1042).unwrap()["events"], json!([]));
+    watch.receive(&update(vec![peer(44, "later.example", 1110)], 1111), 1111);
+    assert_eq!(
+        watch.snapshot(1111).unwrap()["events"][0]["kind"],
+        "firstSeen"
+    );
+    watch.receive(&json!([{"update":"insertConnectionRows","afterId":2,"rows":[peer(45,"later.example",1110)]}]).to_string(),1111);
+    assert_eq!(watch.snapshot(1111).unwrap()["events"], json!([]));
+    watch.expand(1111);
+    watch.receive(
+        r#"[{"update":"setInspector","row":2,"primaryExecutable":"/usr/bin/chat"}]"#,
+        1112,
+    );
+    assert_eq!(
+        watch.snapshot(1112).unwrap()["events"][0]["kind"],
+        "firstSeen"
+    );
+}
+
+#[test]
+fn behavioral_baseline_is_bounded_and_starts_empty() {
+    let mut w = Watch::behavioral();
+    w.receive(r#"[{"update":"insertConnectionRows","rows":[{"id":1,"title":"App","indentationLevel":0}]}]"#, 1000);
+    w.expand(1000);
+    w.receive(
+        r#"[{"update":"setInspector","row":1,"primaryExecutable":"/app"}]"#,
+        1000,
+    );
+    for batch in 0..17 {
+        let rows: Vec<_> = (0..128)
+            .map(|k| {
+                json!({"id":k+2,"title":format!("test-{batch}-{k}.example"),
+            "indentationLevel":1,"statistics":{"lastAllowed":999}})
+            })
+            .collect();
+        w.receive(&json!([{"update":"insertConnectionRows","afterId":1,"rows":rows},
+         {"update":"setTrafficData","data":{"startTime":700,"timeQuantum":1,"blockCount":vec![0;300]}}]).to_string(),1000);
+        let s = w.snapshot(1000).unwrap();
+        assert_eq!(s["learned"], ((batch + 1) * 128).min(2048));
+        assert_eq!(s["events"], json!([]));
+    }
+    assert!(Watch::behavioral().snapshot(1000).is_none());
+}

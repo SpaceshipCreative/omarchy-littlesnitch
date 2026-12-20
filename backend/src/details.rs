@@ -66,6 +66,7 @@ struct Row {
     // Only intact destination labels are eligible for a local list hint.
     // Rules and model assessments still require the selected inspector.
     indicator: Option<String>,
+    identity: Option<String>,
     expanded: bool,
     leaf: bool,
     more: bool,
@@ -81,6 +82,7 @@ impl Row {
             depth: v["indentationLevel"].as_u64().filter(|&d| d <= 8)?,
             name: String::new(),
             indicator: None,
+            identity: None,
             expanded: v["isExpanded"] == true,
             leaf: v["isLeaf"] == true,
             more: v["isMoreItems"] == true,
@@ -225,6 +227,9 @@ impl Focus {
             if let Some(&index) = id(&v["id"]).and_then(|key| positions.get(&key)) {
                 let row = &mut self.rows[index];
                 if v["title"].is_string() {
+                    if row.name != label(&v["title"], 96) {
+                        row.identity = None;
+                    }
                     if self.trail.last() == Some(&row.id) && row.name != label(&v["title"], 96) {
                         self.inspector = None;
                     }
@@ -443,11 +448,81 @@ impl Focus {
 pub struct Watch {
     tree: Focus,
     requested: BTreeMap<i64, u64>,
+    learning: Option<Baseline>,
+}
+
+#[derive(Default)]
+struct Baseline {
+    since: u64,
+    // First observation of each (executable chain, destination) pair.
+    known: BTreeMap<(String, String), u64>,
+    pending: BTreeMap<i64, u64>,
+}
+
+impl Baseline {
+    fn learn(&mut self, stamp: u64, app: &Row, name: &str, last: u64) -> Option<Value> {
+        let identity = app.identity.as_ref()?;
+        let key = (identity.clone(), name.to_string());
+        if self.known.contains_key(&key) {
+            return None;
+        }
+        if self.known.len() >= 2048 {
+            let oldest = self.known.iter().min_by_key(|entry| entry.1)?.0.clone();
+            self.known.remove(&oldest);
+        }
+        let recent = last > self.since + 30 && last > stamp.saturating_sub(60);
+        self.known
+            .insert(key, if recent { stamp } else { self.since });
+        if !recent {
+            return None;
+        }
+        let count = self
+            .known
+            .iter()
+            .filter(|((app, _), at)| {
+                app == identity && **at > self.since && **at > stamp.saturating_sub(60)
+            })
+            .count();
+        let kind = if count == 8 { "burst" } else { "firstSeen" };
+        Some(json!({"kind":kind,"app":app.name,"root":app.id,"name":name}))
+    }
 }
 
 impl Watch {
+    pub fn behavioral() -> Self {
+        Self {
+            learning: Some(Baseline::default()),
+            ..Self::default()
+        }
+    }
+
     pub fn receive(&mut self, text: &str, stamp: u64) -> bool {
-        self.tree.receive(text, stamp)
+        let changed = self.tree.receive(text, stamp);
+        if let Some(baseline) = &mut self.learning {
+            for op in operations(text, &["setInspector"]) {
+                let Some(key) = id(&op["row"]) else { continue };
+                if !baseline.pending.contains_key(&key) {
+                    continue;
+                }
+                let Some(row) = self
+                    .tree
+                    .rows
+                    .iter_mut()
+                    .find(|r| r.depth == 0 && r.id == key)
+                else {
+                    continue;
+                };
+                let Some(path) = op["primaryExecutable"].as_str().filter(|s| quick::path(s)) else {
+                    continue;
+                };
+                let via = &op["viaExecutable"];
+                if via.is_null() || via.as_str().is_some_and(quick::path) {
+                    baseline.pending.remove(&key);
+                    row.identity = Some(json!([path, via]).to_string());
+                }
+            }
+        }
+        changed
     }
 
     pub fn window(&self, stamp: u64) -> Value {
@@ -459,12 +534,29 @@ impl Watch {
         let mut actions = Vec::new();
         let mut subrows = 0;
         let mut budget = 48;
+        if let Some(baseline) = &mut self.learning {
+            baseline.pending.retain(|_, at| *at + 30 > stamp);
+        }
         for row in &self.tree.rows {
+            if actions.len() >= 12 {
+                break;
+            }
             if row.depth == 0 {
                 if budget == 0 {
                     break;
                 }
                 budget -= 1;
+                if let Some(baseline) = &mut self.learning {
+                    if row.identity.is_none()
+                        && row.id > 0
+                        && !row.more
+                        && !baseline.pending.contains_key(&row.id)
+                        && actions.len() < 8
+                    {
+                        actions.push(json!({"action":"selectRow","id":row.id}));
+                        baseline.pending.insert(row.id, stamp);
+                    }
+                }
             }
             if row.expanded
                 || row.leaf
@@ -490,7 +582,7 @@ impl Watch {
         actions
     }
 
-    pub fn snapshot(&self, stamp: u64) -> Option<Value> {
+    pub fn snapshot(&mut self, stamp: u64) -> Option<Value> {
         let (start, end) = self.tree.period?;
         if end.saturating_add(15) < stamp {
             return None;
@@ -512,13 +604,33 @@ impl Watch {
         }
         peers.sort_by_key(|p| std::cmp::Reverse(p.0));
         let mut seen = HashSet::new();
+        let mut events = Vec::new();
+        if let Some(b) = &mut self.learning {
+            if b.since == 0 || b.since > stamp {
+                *b = Baseline {
+                    since: stamp,
+                    ..Default::default()
+                };
+            }
+        }
         let rows: Vec<_> = peers
             .into_iter()
             .filter(|(_, app, name)| seen.insert((app.id, *name)))
             .take(128)
-            .map(|(last, app, name)| json!({"app":app.name,"root":app.id,"name":name,"last":last}))
+            .map(|(last, app, name)| {
+                if let Some(e) = self
+                    .learning
+                    .as_mut()
+                    .and_then(|b| b.learn(stamp, app, name, last))
+                {
+                    events.push(e);
+                }
+                json!({"app":app.name,"root":app.id,"name":name,"last":last})
+            })
             .collect();
-        Some(json!({"peers":rows,"stamp":stamp}))
+        Some(json!({"peers":rows,"stamp":stamp,"events":events,
+            "learned":self.learning.as_ref().map_or(0, |b| b.known.len()),
+            "learning":self.learning.as_ref().is_some_and(|b| stamp < b.since + 30)}))
     }
 }
 

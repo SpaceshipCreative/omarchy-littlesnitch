@@ -57,6 +57,22 @@ ShellRoot {
         break
       case 5:
         root.check(!root.client && !monitor.alerts.length && !monitor.seen.size, "stopped")
+        root.prefs = {live:true,checkDestinations:false,background:false,behavior:true}
+        break
+      case 6:
+        root.check(root.client?.mode === "behavior", "independent behavior")
+        root.client.receive({channel:5,status:"online",stamp:3000,peers:[],
+          events:[{kind:"firstSeen",app:"Browser",root:1,name:"new.example"}]})
+        root.check(monitor.alerts.length === 1, "new peer")
+        monitor.resetBaseline()
+        root.check(!monitor.alerts.length, "forget baseline")
+        break
+      case 7:
+        root.check(root.client?.mode === "behavior", "relearn")
+        root.prefs = {live:true,checkDestinations:true,background:true,behavior:false}
+        break
+      case 8:
+        root.check(root.client?.mode === "watch", "behavior disabled")
         console.log("PASS background")
         Qt.quit()
       }

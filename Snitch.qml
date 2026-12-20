@@ -31,6 +31,7 @@ Singleton {
     property bool flash: true
     property bool checkDestinations: false
     property bool background: false
+    property bool behavior: false
     property bool useOllama: false
     property string modelName: "qwen3:1.7b"
   }

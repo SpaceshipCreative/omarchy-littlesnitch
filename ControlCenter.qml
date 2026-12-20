@@ -730,6 +730,22 @@ Item {
         onToggled: Snitch.prefs.checkDestinations = !checked
       }
       Note { text: strings.t("checkHelp") }
+      Option {
+        title: strings.t("behavior")
+        checked: Snitch.prefs.behavior
+        onToggled: Snitch.prefs.behavior = !checked
+      }
+      Note {
+        visible: Snitch.prefs.behavior
+        text: strings.t(!Snitch.monitor.online ? "watchPaused" : Snitch.monitor.learning ? "learning" : "behaviorHelp")
+      }
+      Action {
+        visible: Snitch.monitor.behavior
+        width: parent.width
+        text: Display.safe(strings.t("resetBaseline"))
+        bordered: true
+        onClicked: Snitch.monitor.resetBaseline()
+      }
       Column {
         width: parent.width
         visible: Snitch.prefs.checkDestinations

@@ -312,6 +312,7 @@ fn route(channels: &mut Vec<Channel>, out: &mut impl Write, cmd: &Value) -> io::
         let view = match cmd["mode"].as_str() {
             Some("focus") => View::Focus(Focus::default()),
             Some("watch") => View::Watch(Box::default()),
+            Some("behavior") => View::Watch(Box::new(Watch::behavioral())),
             Some("policies") => View::Policies(Policies::default()),
             _ => return Ok(()),
         };
