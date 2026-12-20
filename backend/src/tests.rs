@@ -557,3 +557,33 @@ fn warnings_use_complete_destinations_and_current_interval_only() {
         {"update":"insertConnectionRows","afterId":1,"rows":[{"id":4,"title":"other.net","indentationLevel":1}]}]"#,1000);
     assert!(f.snapshot().unwrap()["inspector"].is_null());
 }
+
+#[test]
+fn watch_expands_recent_rows_and_only_reports_intact_peers() {
+    let mut watch = Watch::default();
+    assert!(watch.receive(&json!([
+        {"update":"setTrafficData","data":{"startTime":700,"timeQuantum":1,"blockCount":vec![0;300]}},
+        {"update":"insertConnectionRows","rows":[
+          {"id":1,"indentationLevel":0,"title":"App","statistics":{"lastAllowed":999}},
+          {"id":2,"indentationLevel":1,"title":"Foo.example","isLeaf":true,"statistics":{"lastAllowed":999}},
+          {"id":3,"indentationLevel":1,"title":"bad\n.example","isLeaf":true,"statistics":{"lastAllowed":999}},
+          {"id":4,"indentationLevel":1,"title":"192.0.2.7","isMoreItems":true,"statistics":{"lastAllowed":999}},
+          {"id":5,"indentationLevel":1,"title":"old.example","statistics":{"lastBlocked":100}},
+          {"id":6,"indentationLevel":0,"title":"Other","isExpanded":true,"statistics":{"lastAllowed":998}},
+          {"id":7,"indentationLevel":1,"title":"192.0.2.7","isLeaf":true,"statistics":{"lastBlocked":998}}]}
+    ]).to_string(),1000));
+    assert_eq!(
+        watch.expand(1000),
+        vec![json!({"action":"toggleDisclosure","id":1})]
+    );
+    assert!(watch.expand(1005).is_empty());
+    let data = watch.snapshot(1000).unwrap();
+    assert_eq!(data["peers"].as_array().unwrap().len(), 2);
+    assert_eq!(data["peers"][0]["name"], "foo.example");
+    assert_eq!(data["peers"][1]["app"], "Other");
+    assert!(watch.snapshot(1020).is_none());
+    let mut view = View::Watch(Box::new(watch));
+    assert!(view
+        .actions(&json!({"kind":"filter","disabled":true}), 1000)
+        .is_empty());
+}

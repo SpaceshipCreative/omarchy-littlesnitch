@@ -7,7 +7,7 @@ mod quick;
 mod tests;
 mod traffic;
 
-use details::{Focus, Policies};
+use details::{Focus, Policies, Watch};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
@@ -28,7 +28,7 @@ const MAX_INT: u64 = (1 << 53) - 1;
 const WINDOW: u64 = 300;
 const MAX_FRAME: usize = 4 * 1024 * 1024;
 const MAX_COMMAND: usize = 16384;
-const MAX_CHANNELS: usize = 5;
+const MAX_CHANNELS: usize = 6;
 const SECOND: Duration = Duration::from_secs(1);
 const HEARTBEAT: Duration = Duration::from_secs(10);
 
@@ -103,6 +103,7 @@ fn connect() -> Result<WebSocket<TcpStream>, &'static str> {
 enum View {
     Activity(Box<Activity>),
     Focus(Focus),
+    Watch(Box<Watch>),
     Policies(Policies),
 }
 impl View {
@@ -110,6 +111,7 @@ impl View {
         match self {
             Self::Activity(a) => a.receive(text, stamp),
             Self::Focus(f) => f.receive(text, stamp),
+            Self::Watch(w) => w.receive(text, stamp),
             Self::Policies(p) => p.receive(text),
         }
     }
@@ -117,6 +119,7 @@ impl View {
         match self {
             Self::Activity(a) => a.action(cmd).into_iter().collect(),
             Self::Focus(f) => f.action(cmd, stamp),
+            Self::Watch(_) => vec![],
             Self::Policies(p) => p.action(cmd).into_iter().collect(),
         }
     }
@@ -139,6 +142,7 @@ impl Channel {
         let (tick, first) = match &view {
             View::Activity(_) => (Some(at + SECOND), None),
             View::Focus(f) => (Some(at + 5 * SECOND), Some(f.select_time(now()))),
+            View::Watch(w) => (Some(at + 5 * SECOND), Some(w.window(now()))),
             View::Policies(_) => (None, Some(json!({"action":"setSection","section":"rules"}))),
         };
         if let Some(action) = first {
@@ -168,6 +172,16 @@ impl Channel {
     }
     fn publish(&mut self, out: &mut impl Write) -> Result<(), ()> {
         match &mut self.view {
+            View::Watch(w) => {
+                let Some(body) = w.snapshot(now()) else {
+                    return if self.initial_deadline.is_some() {
+                        Ok(())
+                    } else {
+                        Err(())
+                    };
+                };
+                write_frame(out, self.id, "online", body).map_err(|_| ())?;
+            }
             View::Activity(a) => {
                 let Some(body) = a.snapshot(now()) else {
                     return Ok(());
@@ -222,8 +236,22 @@ impl Channel {
             self.awaiting_pong = true;
             self.heartbeat = at + 6 * SECOND;
         }
-        if self.tick.is_some_and(|t| at >= t) {
-            match &self.view {
+        let due = self.tick.is_some_and(|t| at >= t);
+        if matches!(self.view, View::Watch(_)) {
+            changed = due || (changed && self.initial_deadline.is_some());
+        }
+        if due {
+            match &mut self.view {
+                View::Watch(w) => {
+                    self.tick = Some(at + 5 * SECOND);
+                    let stamp = now();
+                    let window = w.window(stamp);
+                    let actions = w.expand(stamp);
+                    self.send(window)?;
+                    for action in actions {
+                        self.send(action)?;
+                    }
+                }
                 View::Activity(_) => {
                     self.tick = Some(at + SECOND);
                     changed = true;
@@ -283,6 +311,7 @@ fn route(channels: &mut Vec<Channel>, out: &mut impl Write, cmd: &Value) -> io::
         }
         let view = match cmd["mode"].as_str() {
             Some("focus") => View::Focus(Focus::default()),
+            Some("watch") => View::Watch(Box::default()),
             Some("policies") => View::Policies(Policies::default()),
             _ => return Ok(()),
         };

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "spacedragon.littlesnitch",
   "name": "Little Snitch",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "author": "spacedragon",
   "description": "Inspect traffic, block connections and review optional local warnings in Little Snitch for Linux",
   "kinds": ["bar-widget"],

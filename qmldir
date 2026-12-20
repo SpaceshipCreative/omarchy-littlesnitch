@@ -6,3 +6,4 @@ LocalFeed 1.0 LocalFeed.qml
 QuickBlock 1.0 QuickBlock.qml
 ProfileTask 1.0 ProfileTask.qml
 ConnectionReview 1.0 ConnectionReview.qml
+Background 1.0 Background.qml

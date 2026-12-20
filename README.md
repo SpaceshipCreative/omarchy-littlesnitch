@@ -24,7 +24,7 @@ For a fresh installation, run the following from the download directory. It chec
 (
   set -eu
   id=spacedragon.littlesnitch
-  archive="$id-1.4.0-linux-$(uname -m).tar.gz"
+  archive="$id-1.5.0-linux-$(uname -m).tar.gz"
   grep -F "  $archive" SHA256SUMS | sha256sum --check -
   plugins="$HOME/.config/omarchy/plugins"
   mkdir -p "$plugins"
@@ -53,7 +53,7 @@ Quick Block creates regular-priority deny rules for all ports and protocols. It 
 
 ## Connection warnings
 
-Warnings are off by default. They run while you browse destinations in the popup and require Python 3 at `/usr/bin/python3` with its standard library. They never create rules, probe destinations, or run in the background with the popup closed.
+Warnings are off by default. They run while you browse destinations in the popup or enable background alerts and require Python 3 at `/usr/bin/python3` with its standard library. They never create rules or probe destinations.
 
 1. Under **Settings**, enable **Check destinations locally**. Choose **Download or refresh lists** to fetch the [HaGeZi Threat Intelligence Feeds](https://github.com/hagezi/dns-blocklists#threat-intelligence-feeds) Mini domain list and IPv4 list from jsDelivr over HTTPS. The CDN sees the download request and your public IP. The widget sends no lookup queries to the CDN. Refresh manually before the local copy expires after 48 hours.
 2. Open an app in Activity. A warning triangle marks visible destination names or IPs that match the lists. Open a row for the actual peer details from Little Snitch. The widget checks the hostname and its parent domains, the IPv4 address and whether the selection contains both allowed and blocked traffic. A shared IP or a parent domain can match unrelated sites. An unlisted destination can still be unsafe. Missing, expired and unsupported data are labeled separately.
@@ -106,3 +106,9 @@ python3 -B tests/test_profile.py
 ```
 
 Run `./tests/popup.sh` in an unlocked Omarchy session to check opening, Connections, Quick Block keyboard focus, closing and reopening. It displays a temporary bar and panel for a few seconds using simulated data. Leave the panel undisturbed until the test finishes.
+
+### Background alerts
+
+With live updates and local checks enabled, turn on **Background alerts** in Settings. One extra read-only view follows the last five minutes across displays. Every five seconds the widget samples up to 128 recent visible domain or IP labels, gradually expanding entries under the first 48 apps. This is best-effort coverage. Collapsed, missing or abbreviated names and busy periods can hide peers. Matching runs locally without Ollama. Refresh expired lists manually.
+
+Activity shows recent warnings for 15 minutes. A generic, transient desktop notice omits app and destination names. Repeated warnings for one app and peer are suppressed for 15 minutes, subject to a 1,024-key memory cap. The widget sends at most one notice per minute. Disabling background checks removes the watcher and its alerts. Run `python3 tests/live_watch.py` for an optional read-only daemon check that prints counts only.

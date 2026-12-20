@@ -4,6 +4,7 @@ import QtCore
 import Quickshell
 import Quickshell.Io
 import qs.Commons as Commons
+import "Display.js" as Display
 
 Singleton {
   id: store
@@ -11,6 +12,7 @@ Singleton {
   property int popups: 0
   readonly property alias prefs: settings
   readonly property alias feed: activity
+  readonly property alias monitor: monitor
   property var subscribers: ({})
   property int nextChannel: 1
   property bool stopping: false
@@ -28,8 +30,17 @@ Singleton {
     property bool live: true
     property bool flash: true
     property bool checkDestinations: false
+    property bool background: false
     property bool useOllama: false
     property string modelName: "qwen3:1.7b"
+  }
+
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+  Background {
+    id: monitor
+    store: store
+    onNotify: Quickshell.execDetached(["omarchy-notification-send", "--transient", "-u", "normal",
+      "Little Snitch", Display.safe(strings.t("alertNotification"))])
   }
 
   LocalFeed {

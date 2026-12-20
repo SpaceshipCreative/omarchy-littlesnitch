@@ -211,7 +211,7 @@ def run(request):
     if action in ("status", "refresh"):
         emit(**status)
     elif action == "rows":
-        emit(**status, matches=[name for name in request["names"][:32] if listed(name, entries)])
+        emit(**status, matches=[name for name in request["names"][:128] if listed(name, entries)])
     elif action == "inspect":
         facts = evidence(request, entries)
         emit(**status, facts=facts)

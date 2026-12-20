@@ -437,6 +437,91 @@ impl Focus {
     }
 }
 
+// A separate connection tree keeps the background observer independent of
+// popup selection, time range and policy edits. Never expand "more" rows.
+#[derive(Default)]
+pub struct Watch {
+    tree: Focus,
+    requested: BTreeMap<i64, u64>,
+}
+
+impl Watch {
+    pub fn receive(&mut self, text: &str, stamp: u64) -> bool {
+        self.tree.receive(text, stamp)
+    }
+
+    pub fn window(&self, stamp: u64) -> Value {
+        self.tree.select_time(stamp)
+    }
+
+    pub fn expand(&mut self, stamp: u64) -> Vec<Value> {
+        self.requested.retain(|_, at| at.saturating_add(30) > stamp);
+        let mut actions = Vec::new();
+        let mut subrows = 0;
+        let mut budget = 48;
+        for row in &self.tree.rows {
+            if row.depth == 0 {
+                if budget == 0 {
+                    break;
+                }
+                budget -= 1;
+            }
+            if row.expanded
+                || row.leaf
+                || row.more
+                || row.id <= 0
+                || row.depth >= 3
+                || row.allowed.max(row.blocked) < stamp.saturating_sub(WINDOW)
+                || self.requested.contains_key(&row.id)
+            {
+                continue;
+            }
+            if row.depth == 0 || subrows < 4 {
+                self.requested.insert(row.id, stamp);
+                if row.depth != 0 {
+                    subrows += 1;
+                }
+                actions.push(json!({"action":"toggleDisclosure","id":row.id}));
+            }
+            if actions.len() == 12 {
+                break;
+            }
+        }
+        actions
+    }
+
+    pub fn snapshot(&self, stamp: u64) -> Option<Value> {
+        let (start, end) = self.tree.period?;
+        if end.saturating_add(15) < stamp {
+            return None;
+        }
+        let mut app = None;
+        let mut peers = Vec::new();
+        for row in &self.tree.rows {
+            if row.depth == 0 {
+                app = (row.id > 0 && !row.more && !row.name.is_empty()).then_some(row);
+                continue;
+            }
+            let (Some(root), Some(name)) = (app, &row.indicator) else {
+                continue;
+            };
+            let last = row.allowed.max(row.blocked);
+            if !row.more && (start..=stamp).contains(&last) {
+                peers.push((last, root, name));
+            }
+        }
+        peers.sort_by_key(|p| std::cmp::Reverse(p.0));
+        let mut seen = HashSet::new();
+        let rows: Vec<_> = peers
+            .into_iter()
+            .filter(|(_, app, name)| seen.insert((app.id, *name)))
+            .take(128)
+            .map(|(last, app, name)| json!({"app":app.name,"root":app.id,"name":name,"last":last}))
+            .collect();
+        Some(json!({"peers":rows,"stamp":stamp}))
+    }
+}
+
 #[derive(Default)]
 pub struct Policies {
     rules: BTreeMap<i64, Value>,

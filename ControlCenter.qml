@@ -411,6 +411,27 @@ Item {
         }
       }
 
+      Column {
+        visible: !activity.compact && Snitch.monitor.alerts.length > 0
+        width: parent.width
+        spacing: Style.space(4)
+        RowLayout {
+          width: parent.width
+          Heading { Layout.fillWidth: true; text: strings.t("checkTitle"); color: panel.danger }
+          Action {
+            text: Display.safe(strings.t("dismissAlerts"))
+            onClicked: Snitch.monitor.alerts = []
+          }
+        }
+        Repeater {
+          model: Snitch.monitor.alerts.slice(0, 3)
+          Note {
+            required property var modelData
+            text: strings.t(modelData.kind).arg(modelData.app).arg(modelData.name)
+          }
+        }
+      }
+
       Row {
         visible: !activity.compact
         width: parent.width
@@ -718,6 +739,15 @@ Item {
           if (!Snitch.prefs.checkDestinations) feeds.request = null
         }
         ProfileTask { id: feeds }
+        Option {
+          title: strings.t("background")
+          checked: Snitch.prefs.background
+          onToggled: Snitch.prefs.background = !checked
+        }
+        Note {
+          visible: Snitch.prefs.background
+          text: strings.t(Snitch.monitor.status)
+        }
         Note { text: strings.t("listHelp") }
         Action {
           width: parent.width
