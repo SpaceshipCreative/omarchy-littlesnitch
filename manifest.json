@@ -4,6 +4,7 @@
   "name": "Little Snitch Widget",
   "version": "1.5.0",
   "author": "spacedragon",
+  "license": "MIT",
   "description": "This Omarchy bar widget requires Little Snitch for Linux. View live traffic, block connections by app or destination, and manage firewall rules.",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },

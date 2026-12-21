@@ -26,9 +26,11 @@ omarchy plugin add https://github.com/SpaceshipCreative/omarchy-littlesnitch.git
 
 Disabling or removing the widget leaves Little Snitch running and preserves its firewall rules, including rules you created through the widget.
 
-### Little Snitch licensing
+### Licenses
 
-Objective Development distributes [Little Snitch for Linux](https://help.obdev.at/littlesnitch-linux/introduction) separately. Its eBPF program and web interface use GPL version 2. Its daemon and command-line tool are proprietary freeware. This widget communicates with the local service and includes no Little Snitch software. [Third-party notices](THIRD-PARTY.txt) cover the libraries used by the widget’s Rust bridge.
+The Omarchy widget, its Rust bridge and the optional Python helper use the [MIT License](LICENSE). The bridge’s dependencies retain their own licenses, listed in [third-party notices](THIRD-PARTY.txt).
+
+Objective Development distributes [Little Snitch for Linux](https://help.obdev.at/littlesnitch-linux/introduction) separately. Its eBPF program and web interface use GPL version 2. Its daemon and command-line tool are proprietary freeware. The widget connects to the local service and includes no Little Snitch software.
 
 ### Download a single architecture
 
