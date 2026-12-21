@@ -45,7 +45,8 @@ ShellRoot {
       case 1:
         root.check(!root.client && !root.notices, "off by default")
         P.Snitch.prefs.historyMode = "session"
-        root.check(monitor.noticeInterval === 3600 && !root.prefs.notifyFirstSeen, "quiet defaults")
+        root.check(monitor.notificationsEnabled && monitor.noticeInterval === 14400 &&
+                   !root.prefs.notifyFirstSeen, "quiet defaults")
         root.prefs.checkDestinations = true
         root.prefs.background = true
         break
@@ -63,6 +64,9 @@ ShellRoot {
         break
       case 4:
         root.check(root.notices === 1 && monitor.alerts[0].stamp === 2901, "peer can reappear quietly")
+        monitor.alert([root.event("listed", 0)], 5599)
+        root.check(root.notices === 1, "default interval still quiet")
+        root.prefs.noticeInterval = 3600
         root.prefs.notifyListed = false
         monitor.alert([root.event("listed", 1)], 5600)
         root.check(root.notices === 1, "list notices disabled")
@@ -103,10 +107,15 @@ ShellRoot {
         root.check(root.notices === 3, "shared limit across types")
         monitor.alert([root.event("burst", 7), root.event("firstSeen", 8)], 10101)
         root.check(root.notices === 4 && root.lastKind === "firstSeen", "first eligible warning in batch")
-        root.prefs.noticeInterval = 0
+        monitor.setNotifications(false)
         monitor.alert([root.event("firstSeen", 9)], 30000)
         root.check(root.notices === 4 && monitor.alerts.some(a => a.name === "peer9.example")
                    && P.Snitch.history.entries[0].kind === "firstSeen", "off preserves activity and history")
+        root.prefs.notifyBursts = true
+        monitor.alert([root.event("burst", 10)], 40000)
+        root.check(root.notices === 4 && !monitor.canNotify, "off silences bursts")
+        monitor.setNotifications(true)
+        root.check(monitor.noticeInterval === 900 && monitor.canNotify, "restore previous interval")
         root.prefs.noticeInterval = 14400
         monitor.toggleMute()
         const until = root.prefs.muteUntil
@@ -125,6 +134,19 @@ ShellRoot {
         break
       case 8:
         root.check(root.client?.mode === "watch", "behavior disabled")
+        monitor.setNotifications(false)
+        monitor.alert([root.event("listed", 13)], monitor.lastNotice + 50000)
+        root.check(root.notices === 5, "off silences threat list matches")
+        root.prefs.noticeInterval = 0
+        root.prefs.desktopNotifications = true
+        root.check(!monitor.notificationsEnabled && !monitor.canNotify, "legacy Off remains off")
+        monitor.setNotifications(true)
+        root.check(monitor.canNotify && monitor.noticeInterval === 14400, "enable after legacy Off")
+        root.prefs.noticeInterval = 86400
+        monitor.alert([root.event("listed", 14)], monitor.lastNotice + 86399)
+        root.check(root.notices === 5, "daily limit")
+        monitor.alert([root.event("listed", 15)], monitor.lastNotice + 86400)
+        root.check(root.notices === 6, "next day")
         console.log("PASS background")
         Qt.quit()
       }

@@ -88,7 +88,9 @@ Activity shows recent warnings for up to 15 minutes, with list matches and burst
 
 ### Desktop notifications
 
-In **Settings → Desktop notifications**, choose **Off**, **15 min**, **1 hour** (default) or **4 hours**. The widget sends at most one notification per interval across all displays and categories while it runs. Notifications describe the reason and omit app and destination names. Off keeps monitoring, Activity warnings and any enabled security history working.
+To silence the widget, turn off **Desktop notifications** at the top of **Settings**. The switch stays off across restarts. Monitoring, Activity warnings, optional security history and firewall rules keep working. Turn it back on to restore your previous frequency and alert types.
+
+The default is **one notification every 4 hours** at most. You can also choose **15 min**, **1 hour** or **24 hours**. The limit applies across all displays and categories while the widget runs. Notifications describe the reason and omit app and destination names.
 
 With monitoring enabled, choose which warnings can appear on the desktop. Threat list matches and bursts of eight new destinations in a minute are on by default for their respective monitors. Individual new destinations stay in Activity unless you opt in. The controls appear for the monitors you have enabled.
 

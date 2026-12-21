@@ -33,7 +33,8 @@ Singleton {
     property bool checkDestinations: false
     property bool background: false
     property bool behavior: false
-    property int noticeInterval: 3600
+    property bool desktopNotifications: true
+    property int noticeInterval: 14400
     property bool notifyListed: true
     property bool notifyBursts: true
     property bool notifyFirstSeen: false

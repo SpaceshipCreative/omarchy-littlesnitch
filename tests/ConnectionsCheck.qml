@@ -174,17 +174,26 @@ ShellRoot {
         root.capture("notifications")
       } else if (n === 26) {
         root.click("Resume")
-        root.check(!P.Snitch.monitor.muted && P.Snitch.monitor.noticeInterval === 3600, "resume preserves interval")
+        root.check(!P.Snitch.monitor.muted && P.Snitch.monitor.noticeInterval === 14400, "resume preserves interval")
         root.named("Bursts of new destinations").parent.toggled()
         root.check(!P.Snitch.monitor.canNotify, "quiet with categories off")
         root.named("Individual new destinations").parent.toggled()
         root.check(P.Snitch.prefs.notifyFirstSeen && P.Snitch.monitor.canNotify, "individual opt-in")
-        root.click("4 hours")
-        root.check(P.Snitch.monitor.noticeInterval === 14400, "four hours")
+        root.click("24 hours")
+        root.check(P.Snitch.monitor.noticeInterval === 86400, "daily option")
         root.click("Mute 8h")
-        root.click("Off")
-        root.check(!P.Snitch.monitor.muted && !P.Snitch.monitor.canNotify && P.Snitch.monitor.behavior,
+        const toggle = root.find(panel, item => item.objectName === "desktopNotifications")
+        root.check(toggle?.checked && toggle.mapToItem(panel, 0, 0).y < 170, "master switch at top")
+        toggle.toggled()
+        root.check(!toggle.checked && !root.named("24 hours") && !root.named("Resume") &&
+                   !P.Snitch.monitor.muted && !P.Snitch.monitor.canNotify && P.Snitch.monitor.behavior,
                    "turning off notifications keeps monitoring")
+      } else if (n === 27) {
+        root.capture("notifications-off")
+      } else if (n === 28) {
+        root.find(panel, item => item.objectName === "desktopNotifications").toggled()
+        root.check(P.Snitch.monitor.canNotify && P.Snitch.monitor.noticeInterval === 86400 &&
+                   !P.Snitch.prefs.notifyBursts && P.Snitch.prefs.notifyFirstSeen, "restore saved choices")
         root.click("15 min")
         root.check(P.Snitch.monitor.noticeInterval === 900 && P.Snitch.monitor.canNotify, "restore choices")
         P.Snitch.prefs.checkDestinations = true

@@ -20,7 +20,7 @@ ShellRoot {
       const now = Math.floor(Date.now()/1000)
       const mode = Quickshell.env("HISTORY_TEST")
       if (mode === "write") {
-        prefs.noticeInterval = 14400
+        prefs.noticeInterval = 86400
         prefs.notifyFirstSeen = true
         prefs.notifyBursts = false
         prefs.notifyListed = false
@@ -56,9 +56,10 @@ ShellRoot {
         log.record([event])
         test.check(log.entries[1].kind === "ruleOn" && log.entries[2].kind === "filterOff", "policy history")
       } else if (mode === "read") {
-        test.check(P.Snitch.monitor.muted && prefs.noticeInterval === 14400 &&
+        test.check(P.Snitch.monitor.muted && prefs.noticeInterval === 86400 &&
                    prefs.notifyFirstSeen && !prefs.notifyBursts && !prefs.notifyListed, "notification settings restored")
         P.Snitch.monitor.toggleMute()
+        P.Snitch.monitor.setNotifications(false)
         test.check(log.mode === "day" && log.entries.length === 3, "restored")
         test.check(!log.showNames && !log.entries[0].detail, "session detail reset")
         log.clear()
@@ -70,6 +71,8 @@ ShellRoot {
         test.check(!log.entries.length && !prefs.historyLog, "off erases")
       } else {
         test.check(!P.Snitch.monitor.muted, "resume survives restart")
+        test.check(!P.Snitch.monitor.notificationsEnabled && prefs.noticeInterval === 86400,
+                   "desktop notifications stay off after restart")
         test.check(!log.recording && !log.entries.length && !prefs.historyLog, "erased after restart")
       }
       console.log("PASS history", mode)

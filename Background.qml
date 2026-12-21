@@ -19,12 +19,14 @@ Item {
     : lookup.result.state === "missing" ? "missingLists" : "watchActive"
   property var alerts: []
   property var seen: new Map()
-  readonly property var intervals: [0, 900, 3600, 14400]
+  readonly property var intervals: [900, 3600, 14400, 86400]
   readonly property int noticeInterval: intervals.includes(store.prefs.noticeInterval) ? store.prefs.noticeInterval : 0
-  readonly property bool canNotify: noticeInterval > 0 &&
+  // In 1.5.1 a zero interval meant Off. Keep that choice until the user opts in.
+  readonly property bool notificationsEnabled: store.prefs.desktopNotifications && noticeInterval > 0
+  readonly property bool canNotify: notificationsEnabled &&
     (wantsNotice("listed") || wantsNotice("burst") || wantsNotice("firstSeen"))
   property double clock: Math.floor(Date.now() / 1000)
-  readonly property bool muted: store.prefs.muteUntil > clock
+  readonly property bool muted: notificationsEnabled && store.prefs.muteUntil > clock
   property double lastNotice: 0
   property double checkedAt: 0
   property var batch: []
@@ -36,6 +38,12 @@ Item {
     repeat: true
     interval: 30000
     onTriggered: observer.clock = Math.floor(Date.now() / 1000)
+  }
+
+  function setNotifications(enabled) {
+    store.prefs.desktopNotifications = enabled
+    if (!enabled) store.prefs.muteUntil = 0
+    else if (!noticeInterval) store.prefs.noticeInterval = 14400
   }
 
   function toggleMute() {
