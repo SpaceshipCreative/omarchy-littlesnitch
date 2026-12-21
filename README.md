@@ -1,10 +1,16 @@
-# Little Snitch for Omarchy
+# Little Snitch Widget for Omarchy
 
-An independent Omarchy bar widget for Little Snitch for Linux. See live traffic, block connections and review optional local warnings from the bar. All displays share one native Rust bridge.
+**Requires [Little Snitch for Linux](https://obdev.at/products/littlesnitch-linux/download.html) to be installed and running.** This independent Omarchy bar widget connects to the firewall on your computer. Little Snitch is a separate download and handles all traffic monitoring and rule enforcement.
+
+See which apps are online, block connections by app or destination, and manage firewall rules without leaving the Omarchy bar. Optional alerts flag new destinations and matches against local threat lists.
+
+<img src="preview.png" width="384" alt="The Activity panel shows a traffic graph, app usage and controls to view and block connections.">
+
+*Preview with simulated traffic.*
 
 ## Install
 
-Install [Little Snitch for Linux](https://obdev.at/products/littlesnitch-linux/download.html) and start its service first. The plugin uses Omarchy Shell and its Quickshell components. Little Snitch itself is distributed separately.
+Install [Little Snitch for Linux](https://obdev.at/products/littlesnitch-linux/download.html) first and check that its [local interface](http://localhost:3031/) opens. The widget runs in Omarchy Shell with Quickshell. Python 3 is needed only for threat list checks and AI reviews. Ollama and a local model are optional.
 
 On **Intel or AMD (x86-64)** and **ARM64 (AArch64)**, review the repository and run this command for a new installation. Both native builds are included. The launcher picks one with `uname -m` and replaces itself with the Rust process.
 
@@ -12,7 +18,17 @@ On **Intel or AMD (x86-64)** and **ARM64 (AArch64)**, review the repository and 
 omarchy plugin add https://github.com/SpaceshipCreative/omarchy-littlesnitch.git --enable
 ```
 
-To update a Git installation, run `omarchy plugin update spacedragon.littlesnitch`. To remove the widget from the bar, run `omarchy plugin disable spacedragon.littlesnitch`. Disabling the widget leaves the Little Snitch service and its filtering settings alone.
+### Update or remove the widget
+
+- Update a Git installation with `omarchy plugin update spacedragon.littlesnitch`.
+- Hide the widget with `omarchy plugin disable spacedragon.littlesnitch`.
+- Uninstall the widget with `omarchy plugin remove spacedragon.littlesnitch`.
+
+Disabling or removing the widget leaves Little Snitch running and preserves its firewall rules, including rules you created through the widget.
+
+### Little Snitch licensing
+
+Objective Development distributes [Little Snitch for Linux](https://help.obdev.at/littlesnitch-linux/introduction) separately. Its eBPF program and web interface use GPL version 2. Its daemon and command-line tool are proprietary freeware. This widget communicates with the local service and includes no Little Snitch software. [Third-party notices](THIRD-PARTY.txt) cover the libraries used by the widget’s Rust bridge.
 
 ### Download a single architecture
 

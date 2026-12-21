@@ -32,7 +32,7 @@ for arch in aarch64 x86_64; do
     --transform="s|^bin/$arch/||;s|^|$id/|" -cf - \
     BarWidget.qml ControlCenter.qml LocalFeed.qml Plain.qml QuickBlock.qml Snitch.qml TrafficChart.qml \
     Background.qml SecurityHistory.qml ConnectionReview.qml ProfileTask.qml profile_connection.py Display.js qmldir manifest.json \
-    i18n/en.json README.md THIRD-PARTY.txt "$bridge" \
+    i18n/en.json README.md preview.png THIRD-PARTY.txt "$bridge" \
     | gzip -n -9 > "dist/$archive"
   archives+=("$archive")
 done

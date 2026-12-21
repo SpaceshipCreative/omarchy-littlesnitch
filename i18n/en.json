@@ -7,7 +7,7 @@
   "idle": "Live updates paused",
   "on": "Network filter on",
   "off": "Network filter off",
-  "offlineHelp": "Cannot reach Little Snitch on this computer. Check that its service is running.",
+  "offlineHelp": "This widget requires Little Snitch for Linux. Check that it’s installed on this computer and its service is running.",
   "restrictedHelp": "The local interface requires authorization. Use Little Snitch in your browser.",
   "open": "Open Little Snitch",
   "retry": "Retry",

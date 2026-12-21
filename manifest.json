@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
   "id": "spacedragon.littlesnitch",
-  "name": "Little Snitch",
+  "name": "Little Snitch Widget",
   "version": "1.5.0",
   "author": "spacedragon",
-  "description": "Inspect traffic, block connections and review optional local warnings in Little Snitch for Linux",
+  "description": "This Omarchy bar widget requires Little Snitch for Linux. View live traffic, block connections by app or destination, and manage firewall rules.",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },
   "barWidget": {
-    "displayName": "Little Snitch",
-    "description": "See network activity and control Little Snitch",
+    "displayName": "Little Snitch Widget",
+    "description": "Requires Little Snitch for Linux. View traffic and block connections.",
     "category": "System",
     "allowMultiple": false,
     "defaultSection": "right"
