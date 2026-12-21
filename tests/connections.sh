@@ -59,5 +59,5 @@ STUB
 chmod +x "$tmp/config/plugin/snitch-bridge"
 env -u WAYLAND_DISPLAY XDG_CONFIG_HOME="$tmp/settings" XDG_RUNTIME_DIR="$tmp" XDG_CACHE_HOME="$tmp/cache" \
   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-  timeout 18 quickshell -p "$tmp/config" --no-color 2>&1 | tee "$tmp/test.log"
+  timeout 25 quickshell -p "$tmp/config" --no-color 2>&1 | tee "$tmp/test.log"
 grep -q 'PASS connections' "$tmp/test.log"

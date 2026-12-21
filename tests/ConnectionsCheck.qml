@@ -158,7 +158,40 @@ ShellRoot {
       } else if (n === 22) {
         root.check(root.named("No events recorded.") && !P.Snitch.prefs.historyLog, "cleared records")
         root.click("Activity")
-        console.log("PASS connections, pinned Back, list checks, review, cancellation and history")
+        P.Snitch.prefs.checkDestinations = false
+        P.Snitch.prefs.behavior = true
+      } else if (n === 23) {
+        P.Snitch.monitor.alerts = [{kind:"burst", app:"Browser", name:"new.example"}]
+        root.capture("alert")
+      } else if (n === 24) {
+        root.click("Mute 8h")
+        root.check(P.Snitch.monitor.muted && P.Snitch.monitor.alerts.length, "mute without dismissal")
+        root.click("Dismiss")
+        root.check(P.Snitch.monitor.muted && !P.Snitch.monitor.alerts.length, "dismiss keeps mute")
+        root.click("Settings")
+      } else if (n === 25) {
+        root.check(root.named("Desktop notifications") && root.named("Resume"), "settings show mute")
+        root.capture("notifications")
+      } else if (n === 26) {
+        root.click("Resume")
+        root.check(!P.Snitch.monitor.muted && P.Snitch.monitor.noticeInterval === 3600, "resume preserves interval")
+        root.named("Bursts of new destinations").parent.toggled()
+        root.check(!P.Snitch.monitor.canNotify, "quiet with categories off")
+        root.named("Individual new destinations").parent.toggled()
+        root.check(P.Snitch.prefs.notifyFirstSeen && P.Snitch.monitor.canNotify, "individual opt-in")
+        root.click("4 hours")
+        root.check(P.Snitch.monitor.noticeInterval === 14400, "four hours")
+        root.click("Mute 8h")
+        root.click("Off")
+        root.check(!P.Snitch.monitor.muted && !P.Snitch.monitor.canNotify && P.Snitch.monitor.behavior,
+                   "turning off notifications keeps monitoring")
+        root.click("15 min")
+        root.check(P.Snitch.monitor.noticeInterval === 900 && P.Snitch.monitor.canNotify, "restore choices")
+        P.Snitch.prefs.checkDestinations = true
+        P.Snitch.prefs.background = true
+        root.named("Threat list matches").parent.toggled()
+        root.check(!P.Snitch.prefs.notifyListed, "list preference")
+        console.log("PASS connections, pinned Back, list checks, review, cancellation, history and notification controls")
         Qt.quit()
       }
     }

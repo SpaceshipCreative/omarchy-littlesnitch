@@ -19,16 +19,41 @@ Item {
     : lookup.result.state === "missing" ? "missingLists" : "watchActive"
   property var alerts: []
   property var seen: new Map()
+  readonly property var intervals: [0, 900, 3600, 14400]
+  readonly property int noticeInterval: intervals.includes(store.prefs.noticeInterval) ? store.prefs.noticeInterval : 0
+  readonly property bool canNotify: noticeInterval > 0 &&
+    (wantsNotice("listed") || wantsNotice("burst") || wantsNotice("firstSeen"))
+  property double clock: Math.floor(Date.now() / 1000)
+  readonly property bool muted: store.prefs.muteUntil > clock
   property double lastNotice: 0
   property double checkedAt: 0
   property var batch: []
-  signal notify()
+  signal notify(string kind)
   signal observed(var events)
+
+  Timer {
+    running: observer.muted
+    repeat: true
+    interval: 30000
+    onTriggered: observer.clock = Math.floor(Date.now() / 1000)
+  }
+
+  function toggleMute() {
+    const resume = muted
+    clock = Math.floor(Date.now() / 1000)
+    store.prefs.muteUntil = resume ? 0 : clock + 8 * 3600
+  }
+
+  function wantsNotice(kind) {
+    if (kind === "listed") return enabledChecks && store.prefs.notifyListed
+    if (kind === "burst") return behavior && store.prefs.notifyBursts
+    if (kind === "firstSeen") return behavior && store.prefs.notifyFirstSeen
+    return false
+  }
 
   function clear() {
     alerts = []
     seen.clear()
-    lastNotice = 0
   }
 
   function alert(events, stamp) {
@@ -42,13 +67,20 @@ Item {
       fresh.push(Object.assign({stamp}, event))
     }
     if (!fresh.length) return
-    fresh.sort((a,b) => Number(b.kind === "burst") - Number(a.kind === "burst"))
+    // Keep list matches and bursts visible even while routine peers arrive.
+    const importantFirst = (a,b) => Number(a.kind === "firstSeen") - Number(b.kind === "firstSeen")
+    fresh.sort(importantFirst)
     observed(fresh)
-    alerts = fresh.concat(alerts).slice(0, 12)
-    if (!lastNotice || stamp - lastNotice >= 60) {
-      lastNotice = stamp
-      notify()
-    }
+    alerts = fresh.concat(alerts).sort(importantFirst).slice(0, 12)
+
+    // The limit is shared across all windows, event types and reconnects.
+    // Quiet events never consume a slot or queue a notification for later.
+    if (!canNotify || stamp < store.prefs.muteUntil ||
+        (lastNotice && stamp - lastNotice < noticeInterval)) return
+    const event = fresh.find(e => wantsNotice(e.kind))
+    if (!event) return
+    lastNotice = stamp
+    notify(event.kind)
   }
 
   function observe(frame) {

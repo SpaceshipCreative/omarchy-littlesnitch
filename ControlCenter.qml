@@ -178,6 +178,12 @@ Item {
     bordered: true
     focusable: true
   }
+  component MuteButton: Action {
+    visible: Snitch.monitor.canNotify || Snitch.monitor.muted
+    text: Display.safe(strings.t(Snitch.monitor.muted ? "resumeNotices" : "muteNotices"))
+    focusable: true
+    onClicked: Snitch.monitor.toggleMute()
+  }
   component ConnectionRow: RowLayout {
     id: row
     signal activated()
@@ -457,6 +463,7 @@ Item {
         RowLayout {
           width: parent.width
           Heading { Layout.fillWidth: true; text: strings.t("checkTitle"); color: panel.danger }
+          MuteButton {}
           Action {
             text: Display.safe(strings.t("dismissAlerts"))
             onClicked: Snitch.monitor.alerts = []
@@ -871,6 +878,62 @@ Item {
             visible: !!modelTest.request && !modelTest.busy
             text: strings.t(modelTest.result.connected ? "modelConnected" : "modelFailure")
           }
+        }
+      }
+      PanelSeparator {}
+      RowLayout {
+        width: parent.width
+        Heading { Layout.fillWidth: true; text: strings.t("notifications") }
+        MuteButton {}
+      }
+      Note { text: strings.t("noticeHelp") }
+      RowLayout {
+        width: parent.width
+        Repeater {
+          model: Snitch.monitor.intervals
+          Action {
+            required property int modelData
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            selected: Snitch.monitor.noticeInterval === modelData
+            text: Display.safe(strings.t(modelData ? "duration" + modelData : "noticesOff"))
+            onClicked: {
+              Snitch.prefs.noticeInterval = modelData
+              if (!modelData) Snitch.prefs.muteUntil = 0
+            }
+          }
+        }
+      }
+      Note {
+        visible: Snitch.monitor.muted
+        text: strings.t("mutedUntil").arg(panel.clockAt(Snitch.prefs.muteUntil))
+      }
+      Column {
+        width: parent.width
+        visible: Snitch.monitor.noticeInterval > 0
+        spacing: panel.gap
+        readonly property bool lists: Snitch.prefs.checkDestinations && Snitch.prefs.background
+        Note {
+          visible: !parent.lists && !Snitch.prefs.behavior
+          text: strings.t("noticeSources")
+        }
+        Option {
+          visible: parent.lists
+          title: strings.t("notifyListed")
+          checked: Snitch.prefs.notifyListed
+          onToggled: Snitch.prefs.notifyListed = !checked
+        }
+        Option {
+          visible: Snitch.prefs.behavior
+          title: strings.t("notifyBursts")
+          checked: Snitch.prefs.notifyBursts
+          onToggled: Snitch.prefs.notifyBursts = !checked
+        }
+        Option {
+          visible: Snitch.prefs.behavior
+          title: strings.t("notifyFirstSeen")
+          checked: Snitch.prefs.notifyFirstSeen
+          onToggled: Snitch.prefs.notifyFirstSeen = !checked
         }
       }
       PanelSeparator {}

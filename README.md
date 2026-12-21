@@ -42,7 +42,7 @@ For a fresh installation, run the following from the download directory. It chec
 (
   set -eu
   id=spacedragon.littlesnitch
-  archive="$id-1.5.0-linux-$(uname -m).tar.gz"
+  archive="$id-1.5.1-linux-$(uname -m).tar.gz"
   grep -F "  $archive" SHA256SUMS | sha256sum --check -
   plugins="$HOME/.config/omarchy/plugins"
   mkdir -p "$plugins"
@@ -84,7 +84,15 @@ The short-lived `profile_connection.py` helper receives input over a pipe. The h
 
 With live updates and local checks enabled, turn on **Background alerts** in Settings. One extra read-only view follows the last five minutes across displays. Every five seconds the widget samples up to 128 recent visible domain or IP labels, gradually expanding entries under the first 48 apps. This is best-effort coverage. Collapsed, missing or abbreviated names and busy periods can hide peers. Matching runs locally without Ollama. Refresh expired lists manually.
 
-Activity shows recent warnings for 15 minutes. A generic, transient desktop notice omits app and destination names. Repeated warnings for one app and peer are suppressed for 15 minutes, subject to a 1,024-key memory cap. The widget sends at most one notice per minute. Disabling background checks clears the list warnings in Activity. The shared watcher stops when both monitoring options are off.
+Activity shows recent warnings for up to 15 minutes, with list matches and bursts first. The widget suppresses repeats of the same warning for one app and peer for 15 minutes, subject to a 1,024-key memory cap. Disabling background checks clears the list warnings in Activity. The shared watcher stops when both monitoring options are off.
+
+### Desktop notifications
+
+In **Settings → Desktop notifications**, choose **Off**, **15 min**, **1 hour** (default) or **4 hours**. The widget sends at most one notification per interval across all displays and categories while it runs. Notifications describe the reason and omit app and destination names. Off keeps monitoring, Activity warnings and any enabled security history working.
+
+With monitoring enabled, choose which warnings can appear on the desktop. Threat list matches and bursts of eight new destinations in a minute are on by default for their respective monitors. Individual new destinations stay in Activity unless you opt in. The controls appear for the monitors you have enabled.
+
+Choose **Mute 8h** beside a warning in Activity or in Settings for a temporary break. Choose **Resume** to end it early. The mute survives a restart. Quiet warnings are never queued for later delivery.
 
 ### Per-app activity
 

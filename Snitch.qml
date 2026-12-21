@@ -33,6 +33,11 @@ Singleton {
     property bool checkDestinations: false
     property bool background: false
     property bool behavior: false
+    property int noticeInterval: 3600
+    property bool notifyListed: true
+    property bool notifyBursts: true
+    property bool notifyFirstSeen: false
+    property double muteUntil: 0
     property string historyMode: "off"
     property string historyLog: ""
     property bool useOllama: false
@@ -45,8 +50,8 @@ Singleton {
     id: monitor
     store: store
     onObserved: events => history.record(events)
-    onNotify: Quickshell.execDetached(["omarchy-notification-send", "--transient", "-u", "normal",
-      "Little Snitch", Display.safe(strings.t("alertNotification"))])
+    onNotify: kind => Quickshell.execDetached(["omarchy-notification-send", "--transient", "-u", "normal",
+      "Little Snitch", Display.safe(strings.t("notice_" + kind))])
   }
 
   LocalFeed {
